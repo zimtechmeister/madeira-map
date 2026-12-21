@@ -105,6 +105,13 @@
               description = "How often to refresh official live trail open/closed status from IFCN Madeira (minutes).";
             };
 
+            cartoApiKeyFile = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              example = "/run/secrets/carto_api_key";
+              description = "Optional runtime file path containing a CARTO basemaps API key (loaded via systemd LoadCredential to proxy Light/Dark tiles server-side without exposing the key).";
+            };
+
             defaultOrigin = {
               name = lib.mkOption {
                 type = lib.types.nullOr lib.types.str;
@@ -152,24 +159,28 @@
                   DEFAULT_ORIGIN_LON = toString cfg.defaultOrigin.lon;
                 };
 
-              serviceConfig = {
-                ExecStart = "${lib.getExe cfg.package}";
-                Restart = "on-failure";
-                RestartSec = "5s";
-                DynamicUser = true;
-                NoNewPrivileges = true;
-                PrivateTmp = true;
-                PrivateDevices = true;
-                ProtectSystem = "strict";
-                ProtectHome = true;
-                ProtectKernelTunables = true;
-                ProtectKernelModules = true;
-                ProtectControlGroups = true;
-                RestrictNamespaces = true;
-                LockPersonality = true;
-                CapabilityBoundingSet = "";
-                SystemCallArchitectures = "native";
-              };
+              serviceConfig =
+                {
+                  ExecStart = "${lib.getExe cfg.package}";
+                  Restart = "on-failure";
+                  RestartSec = "5s";
+                  DynamicUser = true;
+                  NoNewPrivileges = true;
+                  PrivateTmp = true;
+                  PrivateDevices = true;
+                  ProtectSystem = "strict";
+                  ProtectHome = true;
+                  ProtectKernelTunables = true;
+                  ProtectKernelModules = true;
+                  ProtectControlGroups = true;
+                  RestrictNamespaces = true;
+                  LockPersonality = true;
+                  CapabilityBoundingSet = "";
+                  SystemCallArchitectures = "native";
+                }
+                // lib.optionalAttrs (cfg.cartoApiKeyFile != null) {
+                  LoadCredential = [ "carto_api_key:${cfg.cartoApiKeyFile}" ];
+                };
             };
           };
         };

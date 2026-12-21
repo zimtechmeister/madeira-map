@@ -4,38 +4,53 @@ import { Crosshair, Layers, LocateFixed, X } from 'lucide-react';
 import type { DrivingRoute, Hike, HikeTravelTime, Origin } from '../types';
 import { formatMinutes, getStatusMeta } from '../utils/format';
 
-type BaseLayerKey = 'topo' | 'satellite' | 'voyager' | 'dark';
+type BaseLayerKey = 'topo' | 'satellite' | 'light' | 'dark';
 
-const BASE_LAYERS: Record<
-  BaseLayerKey,
-  { label: string; url: string; attribution: string; maxZoom: number }
-> = {
-  topo: {
-    label: 'Topo',
-    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>, <a href="https://opentopomap.org">OpenTopoMap</a>',
-    maxZoom: 17,
-  },
-  satellite: {
-    label: 'Satellite',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attribution: '&copy; Esri, Maxar, Earthstar Geographics',
-    maxZoom: 18,
-  },
-  voyager: {
-    label: 'Map',
-    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-    maxZoom: 19,
-  },
-  dark: {
-    label: 'Dark',
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-    maxZoom: 19,
-  },
-};
+interface BaseLayerConfig {
+  label: string;
+  url: string;
+  attribution: string;
+  maxZoom: number;
+  requiresCarto?: boolean;
+}
+
+function getBaseLayers(cartoEnabled: boolean): Record<BaseLayerKey, BaseLayerConfig> {
+  return {
+    topo: {
+      label: 'Topo',
+      url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>, <a href="https://opentopomap.org">OpenTopoMap</a>',
+      maxZoom: 17,
+    },
+    satellite: {
+      label: 'Satellite',
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      attribution: '&copy; Esri, Maxar, Earthstar Geographics',
+      maxZoom: 18,
+    },
+    light: cartoEnabled
+      ? {
+          label: 'Light',
+          url: '/api/tiles/carto/voyager/{z}/{x}/{y}{r}.png',
+          attribution: '&copy; OpenStreetMap &copy; CARTO',
+          maxZoom: 19,
+        }
+      : {
+          label: 'Light',
+          url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+          maxZoom: 19,
+        },
+    dark: {
+      label: 'Dark',
+      url: '/api/tiles/carto/dark/{z}/{x}/{y}{r}.png',
+      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      maxZoom: 19,
+      requiresCarto: true,
+    },
+  };
+}
 
 const MADEIRA_CENTER: [number, number] = [32.752, -16.975];
 const MADEIRA_DEFAULT_ZOOM = 11;
@@ -43,6 +58,7 @@ const MADEIRA_DEFAULT_ZOOM = 11;
 interface MadeiraMapProps {
   hikes: Hike[];
   origin: Origin;
+  cartoEnabled: boolean;
   travelTimes: Record<string, HikeTravelTime>;
   selectedHike: Hike | null;
   hoveredHikeId: string | null;
@@ -58,6 +74,7 @@ interface MadeiraMapProps {
 export function MadeiraMap({
   hikes,
   origin,
+  cartoEnabled,
   travelTimes,
   selectedHike,
   hoveredHikeId,
@@ -78,6 +95,10 @@ export function MadeiraMap({
   const homeMarkerRef = useRef<L.Marker | null>(null);
 
   const [baseLayer, setBaseLayer] = useState<BaseLayerKey>('topo');
+  const baseLayers = getBaseLayers(cartoEnabled);
+  const availableLayerKeys = (Object.keys(baseLayers) as BaseLayerKey[]).filter(
+    (key) => !baseLayers[key].requiresCarto || cartoEnabled
+  );
 
   // Keep latest callbacks in refs for Leaflet event listeners
   const pickingRef = useRef(pickingOrigin);
@@ -93,17 +114,18 @@ export function MadeiraMap({
       center: MADEIRA_CENTER,
       zoom: MADEIRA_DEFAULT_ZOOM,
       minZoom: 10,
-      maxZoom: 17,
+      maxZoom: 18,
       zoomControl: false,
       preferCanvas: true,
     });
 
     L.control.zoom({ position: 'topleft' }).addTo(map);
 
-    const cfg = BASE_LAYERS.topo;
+    const cfg = getBaseLayers(false).topo;
     tileLayerRef.current = L.tileLayer(cfg.url, {
       attribution: cfg.attribution,
-      maxZoom: cfg.maxZoom,
+      maxNativeZoom: cfg.maxZoom,
+      maxZoom: 18,
     }).addTo(map);
 
     trailsLayerRef.current = L.layerGroup().addTo(map);
@@ -134,16 +156,20 @@ export function MadeiraMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+    const layers = getBaseLayers(cartoEnabled);
+    const activeKey: BaseLayerKey =
+      baseLayer === 'dark' && !cartoEnabled ? 'topo' : baseLayer;
     if (tileLayerRef.current) {
       tileLayerRef.current.remove();
     }
-    const cfg = BASE_LAYERS[baseLayer];
+    const cfg = layers[activeKey];
     tileLayerRef.current = L.tileLayer(cfg.url, {
       attribution: cfg.attribution,
-      maxZoom: cfg.maxZoom,
+      maxNativeZoom: cfg.maxZoom,
+      maxZoom: 18,
     }).addTo(map);
     tileLayerRef.current.bringToBack();
-  }, [baseLayer]);
+  }, [baseLayer, cartoEnabled]);
 
   // Cursor hint when picking custom origin
   useEffect(() => {
@@ -366,7 +392,7 @@ export function MadeiraMap({
       >
         <div className="flex items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-950/88 p-1 shadow-xl backdrop-blur-xl">
           <Layers className="ml-1.5 mr-1 h-3.5 w-3.5 text-slate-400" />
-          {(Object.keys(BASE_LAYERS) as BaseLayerKey[]).map((key) => (
+          {availableLayerKeys.map((key) => (
             <button
               key={key}
               type="button"
@@ -377,7 +403,7 @@ export function MadeiraMap({
                   : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
               }`}
             >
-              {BASE_LAYERS[key].label}
+              {baseLayers[key].label}
             </button>
           ))}
         </div>

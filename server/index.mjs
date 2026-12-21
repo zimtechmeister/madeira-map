@@ -12,6 +12,7 @@ import {
 } from './data/origins.mjs';
 import { getLiveIfcnStatuses, IFCN_URL } from './services/ifcnStatus.mjs';
 import { computeBatchTravelTimes, fetchDrivingRoute } from './services/routing.mjs';
+import { hasCartoApiKey, handleCartoTileRequest } from './services/cartoTiles.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STATIC_DIR = process.env.STATIC_DIR || path.resolve(__dirname, '../dist');
@@ -182,7 +183,12 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         defaultOrigin,
         presets,
+        cartoEnabled: hasCartoApiKey(),
       });
+    }
+
+    if (pathname.startsWith('/api/tiles/carto/') && req.method === 'GET') {
+      return await handleCartoTileRequest(pathname, res);
     }
 
     if (pathname === '/api/hikes' && req.method === 'GET') {

@@ -32,6 +32,7 @@ export function App() {
   const [meta, setMeta] = useState<HikesMeta | null>(null);
   const [presets, setPresets] = useState<Origin[]>([FALLBACK_ORIGIN]);
   const [origin, setOrigin] = useState<Origin>(FALLBACK_ORIGIN);
+  const [cartoEnabled, setCartoEnabled] = useState(false);
   const [travelTimes, setTravelTimes] = useState<Record<string, HikeTravelTime>>({});
   const [loadingHikes, setLoadingHikes] = useState(true);
   const [loadingTimes, setLoadingTimes] = useState(false);
@@ -75,6 +76,7 @@ export function App() {
         if (!active) return;
 
         setPresets(cfg.presets || [FALLBACK_ORIGIN]);
+        setCartoEnabled(Boolean(cfg.cartoEnabled));
 
         // Load saved origin from localStorage if valid, else server default
         let initialOrigin: Origin = cfg.defaultOrigin || FALLBACK_ORIGIN;
@@ -333,6 +335,7 @@ export function App() {
           <MadeiraMap
             hikes={filteredHikes}
             origin={origin}
+            cartoEnabled={cartoEnabled}
             travelTimes={travelTimes}
             selectedHike={selectedHike}
             hoveredHikeId={hoveredHikeId}
