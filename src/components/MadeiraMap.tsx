@@ -1,0 +1,418 @@
+import { useEffect, useRef, useState } from 'react';
+import L from 'leaflet';
+import { Crosshair, Layers, LocateFixed, X } from 'lucide-react';
+import type { DrivingRoute, Hike, HikeTravelTime, Origin } from '../types';
+import { formatMinutes, getStatusMeta } from '../utils/format';
+
+type BaseLayerKey = 'topo' | 'satellite' | 'voyager' | 'dark';
+
+const BASE_LAYERS: Record<
+  BaseLayerKey,
+  { label: string; url: string; attribution: string; maxZoom: number }
+> = {
+  topo: {
+    label: 'Topo',
+    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+    attribution:
+      '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>, <a href="https://opentopomap.org">OpenTopoMap</a>',
+    maxZoom: 17,
+  },
+  satellite: {
+    label: 'Satellite',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: '&copy; Esri, Maxar, Earthstar Geographics',
+    maxZoom: 18,
+  },
+  voyager: {
+    label: 'Map',
+    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    attribution: '&copy; OpenStreetMap &copy; CARTO',
+    maxZoom: 19,
+  },
+  dark: {
+    label: 'Dark',
+    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    attribution: '&copy; OpenStreetMap &copy; CARTO',
+    maxZoom: 19,
+  },
+};
+
+const MADEIRA_CENTER: [number, number] = [32.752, -16.975];
+const MADEIRA_DEFAULT_ZOOM = 11;
+
+interface MadeiraMapProps {
+  hikes: Hike[];
+  origin: Origin;
+  travelTimes: Record<string, HikeTravelTime>;
+  selectedHike: Hike | null;
+  hoveredHikeId: string | null;
+  drivingRoute: DrivingRoute | null;
+  showDrivingRoute: boolean;
+  pickingOrigin: boolean;
+  onSelectHike: (hike: Hike) => void;
+  onHoverHike: (id: string | null) => void;
+  onPickOriginCoords: (lat: number, lon: number) => void;
+  onCancelPickingOrigin: () => void;
+}
+
+export function MadeiraMap({
+  hikes,
+  origin,
+  travelTimes,
+  selectedHike,
+  hoveredHikeId,
+  drivingRoute,
+  showDrivingRoute,
+  pickingOrigin,
+  onSelectHike,
+  onHoverHike,
+  onPickOriginCoords,
+  onCancelPickingOrigin,
+}: MadeiraMapProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const trailsLayerRef = useRef<L.LayerGroup | null>(null);
+  const markersLayerRef = useRef<L.LayerGroup | null>(null);
+  const routeLayerRef = useRef<L.LayerGroup | null>(null);
+  const homeMarkerRef = useRef<L.Marker | null>(null);
+
+  const [baseLayer, setBaseLayer] = useState<BaseLayerKey>('topo');
+
+  // Keep latest callbacks in refs for Leaflet event listeners
+  const pickingRef = useRef(pickingOrigin);
+  pickingRef.current = pickingOrigin;
+  const pickCbRef = useRef(onPickOriginCoords);
+  pickCbRef.current = onPickOriginCoords;
+
+  // Initialize Leaflet map once
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+
+    const map = L.map(containerRef.current, {
+      center: MADEIRA_CENTER,
+      zoom: MADEIRA_DEFAULT_ZOOM,
+      minZoom: 10,
+      maxZoom: 17,
+      zoomControl: false,
+      preferCanvas: true,
+    });
+
+    L.control.zoom({ position: 'topleft' }).addTo(map);
+
+    const cfg = BASE_LAYERS.topo;
+    tileLayerRef.current = L.tileLayer(cfg.url, {
+      attribution: cfg.attribution,
+      maxZoom: cfg.maxZoom,
+    }).addTo(map);
+
+    trailsLayerRef.current = L.layerGroup().addTo(map);
+    routeLayerRef.current = L.layerGroup().addTo(map);
+    markersLayerRef.current = L.layerGroup().addTo(map);
+
+    map.on('click', (e: L.LeafletMouseEvent) => {
+      if (pickingRef.current) {
+        pickCbRef.current(e.latlng.lat, e.latlng.lng);
+      }
+    });
+
+    mapRef.current = map;
+
+    const resizeObserver = new ResizeObserver(() => {
+      map.invalidateSize();
+    });
+    resizeObserver.observe(containerRef.current);
+
+    return () => {
+      resizeObserver.disconnect();
+      map.remove();
+      mapRef.current = null;
+    };
+  }, []);
+
+  // Switch tile layer
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (tileLayerRef.current) {
+      tileLayerRef.current.remove();
+    }
+    const cfg = BASE_LAYERS[baseLayer];
+    tileLayerRef.current = L.tileLayer(cfg.url, {
+      attribution: cfg.attribution,
+      maxZoom: cfg.maxZoom,
+    }).addTo(map);
+    tileLayerRef.current.bringToBack();
+  }, [baseLayer]);
+
+  // Cursor hint when picking custom origin
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    el.style.cursor = pickingOrigin ? 'crosshair' : '';
+  }, [pickingOrigin]);
+
+  // Render Home Base Pin
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (homeMarkerRef.current) {
+      homeMarkerRef.current.remove();
+    }
+
+    const icon = L.divIcon({
+      className: 'home-pin-icon',
+      html: `<div class="home-pin-wrap"><div class="home-pin-pulse"></div><div class="home-pin-core"></div></div>`,
+      iconSize: [28, 28],
+      iconAnchor: [14, 14],
+    });
+
+    const marker = L.marker([origin.lat, origin.lon], {
+      icon,
+      zIndexOffset: 1000,
+    }).addTo(map);
+
+    marker.bindTooltip(
+      `<div class="text-xs font-semibold text-sky-300">Starting Spot</div><div class="text-xs text-white">${origin.name}</div>`,
+      { direction: 'top', offset: [0, -14], className: 'madeira-tooltip' }
+    );
+
+    homeMarkerRef.current = marker;
+  }, [origin]);
+
+  // Render Hike Polylines & Markers
+  useEffect(() => {
+    const trailsGroup = trailsLayerRef.current;
+    const markersGroup = markersLayerRef.current;
+    if (!trailsGroup || !markersGroup) return;
+
+    trailsGroup.clearLayers();
+    markersGroup.clearLayers();
+
+    for (const hike of hikes) {
+      const isSelected = selectedHike?.id === hike.id;
+      const isHovered = hoveredHikeId === hike.id;
+      const statusMeta = getStatusMeta(hike.status);
+
+      // Trail polyline
+      if (hike.waypoints.length >= 2) {
+        const line = L.polyline(hike.waypoints, {
+          color: isSelected
+            ? '#34d399'
+            : isHovered
+            ? '#fbbf24'
+            : statusMeta.markerBg,
+          weight: isSelected ? 5 : isHovered ? 4 : 2.5,
+          opacity: isSelected ? 0.98 : isHovered ? 0.9 : 0.48,
+          dashArray: hike.status === 'closed' && !isSelected ? '5, 6' : undefined,
+        });
+        line.on('click', (e) => {
+          if (pickingRef.current) return;
+          L.DomEvent.stopPropagation(e);
+          onSelectHike(hike);
+        });
+        line.addTo(trailsGroup);
+
+        // Show endpoint dot for selected hike
+        if (isSelected) {
+          L.circleMarker(hike.end, {
+            radius: 6,
+            color: '#ffffff',
+            weight: 2,
+            fillColor: '#10b981',
+            fillOpacity: 1,
+          })
+            .bindTooltip(`Finish: ${hike.endName}`, {
+              direction: 'top',
+              className: 'madeira-tooltip',
+            })
+            .addTo(trailsGroup);
+        }
+      }
+
+      // Marker Pill
+      const pinText = hike.prCode ? `PR ${hike.prCode}` : '★';
+      const isTop = hike.spectacularity >= 9.1;
+      const classes = [
+        'trail-pin',
+        isSelected ? 'trail-pin-selected' : '',
+        isTop && hike.prCode ? 'trail-pin-top' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+
+      const icon = L.divIcon({
+        className: 'trail-pin-container',
+        html: `<div class="${classes}" style="background:${statusMeta.markerBg};border-color:${
+          isSelected ? '#ffffff' : statusMeta.markerBorder
+        };">${pinText}</div>`,
+        iconSize: [52, 24],
+        iconAnchor: [26, 12],
+      });
+
+      const marker = L.marker(hike.start, {
+        icon,
+        zIndexOffset: isSelected ? 950 : isHovered ? 850 : isTop ? 300 : 100,
+      });
+
+      const travel = travelTimes[hike.id];
+      const carTxt = travel ? `🚗 ${formatMinutes(travel.car.durationMin)}` : '';
+      const busTxt = travel
+        ? travel.bus.accessible
+          ? `🚌 ${formatMinutes(travel.bus.durationMin)}`
+          : '🚌 No bus'
+        : '';
+
+      marker.bindTooltip(
+        `<div class="space-y-0.5">
+          <div class="flex items-center gap-1.5">
+            <span class="font-bold text-white">${hike.codeLabel} · ${hike.name}</span>
+          </div>
+          <div class="text-[11px] text-slate-300">
+            ✨ ${hike.spectacularity.toFixed(1)}/10 (#${hike.spectacularityRank}) · ${hike.difficultyTier} (${hike.difficulty.toFixed(1)})
+          </div>
+          <div class="text-[11px] text-sky-300">${carTxt}${busTxt ? ' &nbsp;·&nbsp; ' + busTxt : ''}</div>
+        </div>`,
+        {
+          direction: 'top',
+          offset: [0, -14],
+          className: 'madeira-tooltip',
+        }
+      );
+
+      marker.on('click', (e) => {
+        if (pickingRef.current) return;
+        L.DomEvent.stopPropagation(e);
+        onSelectHike(hike);
+      });
+      marker.on('mouseover', () => onHoverHike(hike.id));
+      marker.on('mouseout', () => onHoverHike(null));
+
+      marker.addTo(markersGroup);
+    }
+  }, [hikes, selectedHike, hoveredHikeId, travelTimes, onSelectHike, onHoverHike]);
+
+  // Render Driving Route from Home Base to Selected Hike
+  useEffect(() => {
+    const group = routeLayerRef.current;
+    if (!group) return;
+    group.clearLayers();
+
+    if (!selectedHike || !drivingRoute || !showDrivingRoute) return;
+
+    const latLngs: [number, number][] = drivingRoute.geometry.coordinates.map(
+      ([lon, lat]) => [lat, lon]
+    );
+
+    // Outer glow
+    L.polyline(latLngs, {
+      color: '#0284c7',
+      weight: 7,
+      opacity: 0.28,
+    }).addTo(group);
+
+    // Dashed crisp route line
+    L.polyline(latLngs, {
+      color: '#38bdf8',
+      weight: 3.5,
+      opacity: 0.92,
+      dashArray: '8, 7',
+    }).addTo(group);
+  }, [selectedHike, drivingRoute, showDrivingRoute]);
+
+  // Smoothly pan to selected hike
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !selectedHike) return;
+
+    const bounds = L.latLngBounds([selectedHike.start, ...selectedHike.waypoints]);
+    const currentZoom = map.getZoom();
+    map.flyTo(bounds.getCenter(), Math.max(currentZoom, 12.5), {
+      duration: 0.75,
+    });
+  }, [selectedHike]);
+
+  function resetIslandView() {
+    mapRef.current?.flyTo(MADEIRA_CENTER, MADEIRA_DEFAULT_ZOOM, {
+      duration: 0.65,
+    });
+  }
+
+  return (
+    <div className="relative h-full w-full flex-1 overflow-hidden">
+      <div ref={containerRef} className="h-full w-full" />
+
+      {/* Picking Origin Mode Banner */}
+      {pickingOrigin && (
+        <div className="absolute left-1/2 top-3 z-[800] flex -translate-x-1/2 items-center gap-2.5 rounded-2xl border border-sky-400/70 bg-slate-950/92 px-4 py-2 text-xs font-semibold text-sky-100 shadow-2xl shadow-sky-950/60 backdrop-blur-xl">
+          <Crosshair className="h-4 w-4 animate-pulse text-sky-400" />
+          <span>Click anywhere on Madeira to place your starting spot</span>
+          <button
+            type="button"
+            onClick={onCancelPickingOrigin}
+            className="ml-1 rounded-lg bg-slate-800 p-1 text-slate-300 hover:bg-slate-700 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Top-Right Floating Map Controls */}
+      <div
+        className={`absolute top-3 z-[750] flex flex-col items-end gap-2 transition-all duration-200 ${
+          selectedHike ? 'right-3 sm:right-[452px] lg:right-[472px]' : 'right-3'
+        }`}
+      >
+        <div className="flex items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-950/88 p-1 shadow-xl backdrop-blur-xl">
+          <Layers className="ml-1.5 mr-1 h-3.5 w-3.5 text-slate-400" />
+          {(Object.keys(BASE_LAYERS) as BaseLayerKey[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setBaseLayer(key)}
+              className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition-all ${
+                baseLayer === key
+                  ? 'bg-emerald-500/25 text-emerald-300 ring-1 ring-emerald-500/40'
+                  : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
+              }`}
+            >
+              {BASE_LAYERS[key].label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={resetIslandView}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-950/88 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 shadow-xl backdrop-blur-xl transition-colors hover:border-emerald-500/50 hover:text-emerald-300"
+        >
+          <LocateFixed className="h-3.5 w-3.5" />
+          Reset Island View
+        </button>
+      </div>
+
+      {/* Bottom-Left Compact Legend */}
+      <div className="pointer-events-none absolute bottom-3 left-3 z-[750] hidden sm:flex items-center gap-3 rounded-xl border border-slate-800/90 bg-slate-950/85 px-3 py-1.5 text-[11px] text-slate-300 shadow-xl backdrop-blur-xl">
+        <span className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-emerald-300/60" />
+          Open
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-amber-500 ring-2 ring-amber-300/60" />
+          Restricted
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-rose-600 ring-2 ring-rose-300/60" />
+          Closed
+        </span>
+        <span className="text-slate-600">|</span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-sky-400 ring-2 ring-white/80" />
+          Your Spot
+        </span>
+        <span className="text-slate-600">|</span>
+        <span className="text-amber-300">★ Top Rated</span>
+      </div>
+    </div>
+  );
+}
