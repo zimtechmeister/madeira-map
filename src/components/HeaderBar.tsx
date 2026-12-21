@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Compass,
   Crosshair,
+  Heart,
   Map as MapIcon,
   MapPin,
   RefreshCw,
@@ -9,10 +10,11 @@ import {
   Trophy,
   Check,
   ChevronDown,
+  Users,
   X,
 } from 'lucide-react';
-import type { HikesMeta, Origin } from '../types';
-import { formatSyncTime } from '../utils/format';
+import type { FamilyMember, HikesMeta, Origin } from '../types';
+import { formatSyncTime, getMemberInitials } from '../utils/format';
 
 interface HeaderBarProps {
   origin: Origin;
@@ -27,6 +29,9 @@ interface HeaderBarProps {
   onChangeViewMode: (mode: 'map' | 'rankings') => void;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
+  activeMember: FamilyMember | null;
+  activeMemberFavoriteCount: number;
+  onOpenMemberPicker: () => void;
 }
 
 export function HeaderBar({
@@ -42,6 +47,9 @@ export function HeaderBar({
   onChangeViewMode,
   sidebarOpen,
   onToggleSidebar,
+  activeMember,
+  activeMemberFavoriteCount,
+  onOpenMemberPicker,
 }: HeaderBarProps) {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [customName, setCustomName] = useState('');
@@ -265,8 +273,48 @@ export function HeaderBar({
         )}
       </div>
 
-      {/* Right: Live IFCN Sync + View Toggle */}
+      {/* Right: Family Member Picker + Live IFCN Sync + View Toggle */}
       <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onOpenMemberPicker}
+          title={
+            activeMember
+              ? `Favoriting as ${activeMember.name} (${activeMemberFavoriteCount} favorites). Click to switch person.`
+              : 'Pick your name to mark favorite hikes with your family'
+          }
+          className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+            activeMember
+              ? 'border-slate-700/90 bg-slate-900/90 text-slate-100 hover:border-rose-400/50 hover:bg-slate-800'
+              : 'border-rose-500/40 bg-rose-500/12 text-rose-200 hover:bg-rose-500/20'
+          }`}
+        >
+          {activeMember ? (
+            <>
+              <span
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[10px] font-extrabold text-slate-950"
+                style={{ backgroundColor: activeMember.color }}
+              >
+                {getMemberInitials(activeMember.name)}
+              </span>
+              <span className="hidden max-w-[90px] truncate sm:inline">
+                {activeMember.name}
+              </span>
+              {activeMemberFavoriteCount > 0 && (
+                <span className="hidden items-center gap-0.5 rounded-full bg-rose-500/20 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-rose-300 md:inline-flex">
+                  <Heart className="h-2.5 w-2.5 fill-rose-400 text-rose-400" />
+                  {activeMemberFavoriteCount}
+                </span>
+              )}
+            </>
+          ) : (
+            <>
+              <Users className="h-4 w-4 text-rose-300" />
+              <span className="hidden sm:inline">Pick Person</span>
+            </>
+          )}
+        </button>
+
         {meta && (
           <button
             type="button"
@@ -275,7 +323,7 @@ export function HeaderBar({
             title={`IFCN official trail status (${
               meta.ifcnSource === 'live-ifcn' ? 'Live' : 'Fallback snapshot'
             }). Click to refresh now.`}
-            className="hidden md:flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/90 px-2.5 py-1.5 text-xs transition-colors hover:border-slate-700 hover:bg-slate-800"
+            className="hidden xl:flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/90 px-2.5 py-1.5 text-xs transition-colors hover:border-slate-700 hover:bg-slate-800"
           >
             <span className="flex items-center gap-1.5 font-medium text-emerald-400">
               <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />

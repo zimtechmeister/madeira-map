@@ -1,8 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { Crosshair, Layers, LocateFixed, X } from 'lucide-react';
-import type { DrivingRoute, Hike, HikeTravelTime, Origin } from '../types';
+import type {
+  DrivingRoute,
+  FamilyMember,
+  FavoritesMap,
+  Hike,
+  HikeTravelTime,
+  Origin,
+} from '../types';
 import { formatMinutes, getStatusMeta } from '../utils/format';
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 type BaseLayerKey = 'topo' | 'satellite' | 'light' | 'dark';
 
@@ -65,6 +81,8 @@ interface MadeiraMapProps {
   drivingRoute: DrivingRoute | null;
   showDrivingRoute: boolean;
   pickingOrigin: boolean;
+  members: FamilyMember[];
+  favorites: FavoritesMap;
   onSelectHike: (hike: Hike) => void;
   onHoverHike: (id: string | null) => void;
   onPickOriginCoords: (lat: number, lon: number) => void;
@@ -81,6 +99,8 @@ export function MadeiraMap({
   drivingRoute,
   showDrivingRoute,
   pickingOrigin,
+  members,
+  favorites,
   onSelectHike,
   onHoverHike,
   onPickOriginCoords,
@@ -260,26 +280,36 @@ export function MadeiraMap({
       const isClassic = !hike.prCode;
       const pinText = hike.prCode ? `PR ${hike.prCode}` : '★';
       const isTop = hike.spectacularity >= 9.1;
+      const favIds = favorites[hike.id] || [];
+      const favNames = favIds
+        .map((id) => members.find((m) => m.id === id)?.name)
+        .filter((n): n is string => Boolean(n));
+      const isFavorited = favNames.length > 0;
       const classes = [
         'trail-pin',
         isSelected ? 'trail-pin-selected' : '',
         isTop && hike.prCode ? 'trail-pin-top' : '',
+        isFavorited ? 'trail-pin-fav' : '',
       ]
         .filter(Boolean)
         .join(' ');
 
+      const favBadgeHtml = isFavorited
+        ? `<span class="trail-pin-heart">${favNames.length > 1 ? `♥${favNames.length}` : '♥'}</span>`
+        : '';
+
       const icon = L.divIcon({
         className: 'trail-pin-container',
         html: `<div class="${classes}" style="background:${statusMeta.markerBg};border-color:${
-          isSelected ? '#ffffff' : isClassic ? '#fde68a' : statusMeta.markerBorder
-        };${isClassic ? 'padding:3px 7px;' : ''}">${pinText}</div>`,
+          isSelected ? '#ffffff' : isFavorited ? '#fda4af' : isClassic ? '#fde68a' : statusMeta.markerBorder
+        };${isClassic ? 'padding:3px 7px;' : ''}">${pinText}${favBadgeHtml}</div>`,
         iconSize: isClassic ? [26, 24] : [52, 24],
         iconAnchor: isClassic ? [13, 12] : [26, 12],
       });
 
       const marker = L.marker(hike.start, {
         icon,
-        zIndexOffset: isSelected ? 950 : isHovered ? 850 : isTop ? 300 : 100,
+        zIndexOffset: isSelected ? 950 : isHovered ? 850 : isFavorited ? 500 : isTop ? 300 : 100,
       });
 
       const travel = travelTimes[hike.id];
@@ -289,16 +319,20 @@ export function MadeiraMap({
           ? `🚌 ${formatMinutes(travel.bus.durationMin)}`
           : '🚌 No bus'
         : '';
+      const favTooltipLine = isFavorited
+        ? `<div class="text-[11px] font-semibold text-rose-300">♥ ${escapeHtml(favNames.join(', '))}</div>`
+        : '';
 
       marker.bindTooltip(
         `<div class="space-y-0.5">
           <div class="flex items-center gap-1.5">
-            <span class="font-bold text-white">${hike.codeLabel} · ${hike.name}</span>
+            <span class="font-bold text-white">${escapeHtml(hike.codeLabel)} · ${escapeHtml(hike.name)}</span>
           </div>
           <div class="text-[11px] text-slate-300">
-            ✨ ${hike.spectacularity.toFixed(1)}/10 (#${hike.spectacularityRank}) · ${hike.difficultyTier} (${hike.difficulty.toFixed(1)})
+            ✨ ${hike.spectacularity.toFixed(1)}/10 (#${hike.spectacularityRank}) · ${escapeHtml(hike.difficultyTier)} (${hike.difficulty.toFixed(1)})
           </div>
           <div class="text-[11px] text-sky-300">${carTxt}${busTxt ? ' &nbsp;·&nbsp; ' + busTxt : ''}</div>
+          ${favTooltipLine}
         </div>`,
         {
           direction: 'top',
@@ -317,7 +351,7 @@ export function MadeiraMap({
 
       marker.addTo(markersGroup);
     }
-  }, [hikes, selectedHike, hoveredHikeId, travelTimes, onSelectHike, onHoverHike]);
+  }, [hikes, selectedHike, hoveredHikeId, travelTimes, members, favorites, onSelectHike, onHoverHike]);
 
   // Render Driving Route from Home Base to Selected Hike
   useEffect(() => {

@@ -4,8 +4,11 @@ import { Sidebar } from './components/Sidebar';
 import { MadeiraMap } from './components/MadeiraMap';
 import { HikeDetailDrawer } from './components/HikeDetailDrawer';
 import { RankingsView } from './components/RankingsView';
+import { MemberPickerModal } from './components/MemberPickerModal';
 import type {
   DrivingRoute,
+  FamilyMember,
+  FavoritesMap,
   FilterState,
   Hike,
   HikesMeta,
@@ -16,6 +19,8 @@ import type {
 import { comparePrCodes } from './utils/format';
 
 const ORIGIN_STORAGE_KEY = 'madeira-trails:origin:v2';
+const ACTIVE_MEMBER_STORAGE_KEY = 'madeira-trails:active-member:v1';
+const MEMBER_PROMPT_DISMISSED_KEY = 'madeira-trails:member-prompt-dismissed:v1';
 
 const FALLBACK_ORIGIN: Origin = {
   id: 'pestana-miramar',
@@ -39,6 +44,12 @@ export function App() {
   const [refreshingStatus, setRefreshingStatus] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [members, setMembers] = useState<FamilyMember[]>([]);
+  const [favorites, setFavorites] = useState<FavoritesMap>({});
+  const [activeMemberId, setActiveMemberId] = useState<string | null>(null);
+  const [memberPickerOpen, setMemberPickerOpen] = useState(false);
+  const [pendingFavoriteHike, setPendingFavoriteHike] = useState<Hike | null>(null);
+
   const [viewMode, setViewMode] = useState<'map' | 'rankings'>('map');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pickingOrigin, setPickingOrigin] = useState(false);
@@ -57,22 +68,66 @@ export function App() {
     type: 'all',
     difficulty: 'all',
     busOnly: false,
+    favoriteFilter: 'all',
   });
 
-  // Initial load: config + hikes
+  const applyServerFavoritesState = useCallback(
+    (nextMembers: FamilyMember[], nextFavorites: FavoritesMap) => {
+      setMembers(nextMembers);
+      setFavorites(nextFavorites);
+      const validIds = new Set(nextMembers.map((m) => m.id));
+      setActiveMemberId((cur) => {
+        if (cur && !validIds.has(cur)) {
+          try {
+            localStorage.removeItem(ACTIVE_MEMBER_STORAGE_KEY);
+          } catch {
+            // ignore storage errors
+          }
+          return null;
+        }
+        return cur;
+      });
+      setFilters((cur) => {
+        if (
+          cur.favoriteFilter !== 'all' &&
+          cur.favoriteFilter !== 'any' &&
+          !validIds.has(cur.favoriteFilter)
+        ) {
+          return { ...cur, favoriteFilter: 'all' };
+        }
+        return cur;
+      });
+    },
+    []
+  );
+
+  const refreshFavorites = useCallback(async () => {
+    try {
+      const res = await fetch('/api/favorites');
+      if (!res.ok) return;
+      const data = await res.json();
+      applyServerFavoritesState(data.members || [], data.favorites || {});
+    } catch {
+      // non-fatal background sync error
+    }
+  }, [applyServerFavoritesState]);
+
+  // Initial load: config + hikes + shared family favorites
   useEffect(() => {
     let active = true;
     async function bootstrap() {
       try {
-        const [cfgRes, hikesRes] = await Promise.all([
+        const [cfgRes, hikesRes, favRes] = await Promise.all([
           fetch('/api/config'),
           fetch('/api/hikes'),
+          fetch('/api/favorites').catch(() => null),
         ]);
         if (!cfgRes.ok || !hikesRes.ok) {
           throw new Error('Failed to load Madeira trail data from server');
         }
         const cfg = await cfgRes.json();
         const data = await hikesRes.json();
+        const favData = favRes && favRes.ok ? await favRes.json() : null;
         if (!active) return;
 
         setPresets(cfg.presets || [FALLBACK_ORIGIN]);
@@ -96,6 +151,42 @@ export function App() {
           // ignore localStorage errors
         }
 
+        const loadedMembers: FamilyMember[] = favData?.members || [];
+        const loadedFavorites: FavoritesMap = favData?.favorites || {};
+        setMembers(loadedMembers);
+        setFavorites(loadedFavorites);
+
+        // Restore previously selected family member (no password)
+        let restoredMemberId: string | null = null;
+        try {
+          const savedMemberId = localStorage.getItem(ACTIVE_MEMBER_STORAGE_KEY);
+          if (
+            savedMemberId &&
+            loadedMembers.some((m) => m.id === savedMemberId)
+          ) {
+            restoredMemberId = savedMemberId;
+          } else if (savedMemberId) {
+            localStorage.removeItem(ACTIVE_MEMBER_STORAGE_KEY);
+          }
+        } catch {
+          // ignore storage errors
+        }
+        setActiveMemberId(restoredMemberId);
+
+        // Prompt visitor to pick/add their name on first visit if no person is selected
+        if (!restoredMemberId) {
+          let dismissed = false;
+          try {
+            dismissed =
+              sessionStorage.getItem(MEMBER_PROMPT_DISMISSED_KEY) === '1';
+          } catch {
+            // ignore storage errors
+          }
+          if (!dismissed) {
+            setMemberPickerOpen(true);
+          }
+        }
+
         setOrigin(initialOrigin);
         setHikes(data.hikes || []);
         setMeta(data.meta || null);
@@ -111,6 +202,31 @@ export function App() {
       active = false;
     };
   }, []);
+
+  // Keep family favorites synced across devices on focus / periodic poll
+  useEffect(() => {
+    const onFocus = () => {
+      refreshFavorites();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshFavorites();
+      }
+    };
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        refreshFavorites();
+      }
+    }, 30_000);
+
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [refreshFavorites]);
 
   // Recompute batch car & bus travel times whenever origin changes
   useEffect(() => {
@@ -144,6 +260,20 @@ export function App() {
     () => hikes.find((h) => h.id === selectedHikeId) ?? null,
     [hikes, selectedHikeId]
   );
+
+  const activeMember = useMemo(
+    () => members.find((m) => m.id === activeMemberId) ?? null,
+    [members, activeMemberId]
+  );
+
+  const activeMemberFavoriteCount = useMemo(() => {
+    if (!activeMemberId) return 0;
+    let count = 0;
+    for (const ids of Object.values(favorites)) {
+      if (ids.includes(activeMemberId)) count++;
+    }
+    return count;
+  }, [favorites, activeMemberId]);
 
   // Fetch exact driving route polyline for selected hike
   useEffect(() => {
@@ -215,6 +345,114 @@ export function App() {
     }
   }, []);
 
+  const applyToggleFavorite = useCallback(
+    async (hikeId: string, memberId: string) => {
+      // Optimistic toggle for crisp UX
+      setFavorites((prev) => {
+        const cur = prev[hikeId] || [];
+        const exists = cur.includes(memberId);
+        const nextList = exists
+          ? cur.filter((id) => id !== memberId)
+          : [...cur, memberId];
+        const next = { ...prev };
+        if (nextList.length === 0) {
+          delete next[hikeId];
+        } else {
+          next[hikeId] = nextList;
+        }
+        return next;
+      });
+
+      try {
+        const res = await fetch('/api/favorites/toggle', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ hikeId, memberId }),
+        });
+        if (!res.ok) {
+          await refreshFavorites();
+          return;
+        }
+        const data = await res.json();
+        applyServerFavoritesState(data.members || [], data.favorites || {});
+      } catch {
+        await refreshFavorites();
+      }
+    },
+    [applyServerFavoritesState, refreshFavorites]
+  );
+
+  const handleToggleFavorite = useCallback(
+    (hike: Hike, explicitMemberId?: string) => {
+      const targetMemberId = explicitMemberId || activeMemberId;
+      if (!targetMemberId || !members.some((m) => m.id === targetMemberId)) {
+        setPendingFavoriteHike(hike);
+        setMemberPickerOpen(true);
+        return;
+      }
+      void applyToggleFavorite(hike.id, targetMemberId);
+    },
+    [activeMemberId, members, applyToggleFavorite]
+  );
+
+  const handleSelectMember = useCallback(
+    (member: FamilyMember) => {
+      setActiveMemberId(member.id);
+      setMemberPickerOpen(false);
+      try {
+        localStorage.setItem(ACTIVE_MEMBER_STORAGE_KEY, member.id);
+      } catch {
+        // ignore storage errors
+      }
+      if (pendingFavoriteHike) {
+        const hikeToToggle = pendingFavoriteHike;
+        setPendingFavoriteHike(null);
+        void applyToggleFavorite(hikeToToggle.id, member.id);
+      }
+    },
+    [pendingFavoriteHike, applyToggleFavorite]
+  );
+
+  const handleAddMember = useCallback(
+    async (name: string, color?: string): Promise<FamilyMember | null> => {
+      const res = await fetch('/api/favorites/members', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, color }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not add person');
+      }
+      applyServerFavoritesState(data.members || [], data.favorites || {});
+      return data.member || null;
+    },
+    [applyServerFavoritesState]
+  );
+
+  const handleDeleteMember = useCallback(
+    async (memberId: string) => {
+      const res = await fetch(
+        `/api/favorites/members/${encodeURIComponent(memberId)}`,
+        { method: 'DELETE' }
+      );
+      if (!res.ok) return;
+      const data = await res.json();
+      applyServerFavoritesState(data.members || [], data.favorites || {});
+    },
+    [applyServerFavoritesState]
+  );
+
+  const handleDismissMemberPicker = useCallback(() => {
+    setMemberPickerOpen(false);
+    setPendingFavoriteHike(null);
+    try {
+      sessionStorage.setItem(MEMBER_PROMPT_DISMISSED_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const handleSelectHike = useCallback((hike: Hike) => {
     setSelectedHikeId(hike.id);
     setSidebarOpen(false);
@@ -237,6 +475,11 @@ export function App() {
         if (filters.difficulty !== 'all' && h.difficultyTier !== filters.difficulty)
           return false;
         if (filters.busOnly && !travelTimes[h.id]?.bus.accessible) return false;
+        if (filters.favoriteFilter === 'any') {
+          if ((favorites[h.id]?.length ?? 0) === 0) return false;
+        } else if (filters.favoriteFilter !== 'all') {
+          if (!(favorites[h.id] || []).includes(filters.favoriteFilter)) return false;
+        }
         if (!q) return true;
         return (
           h.name.toLowerCase().includes(q) ||
@@ -249,6 +492,11 @@ export function App() {
       })
       .sort((a, b) => {
         switch (sortBy) {
+          case 'favorites': {
+            const fa = favorites[a.id]?.length ?? 0;
+            const fb = favorites[b.id]?.length ?? 0;
+            return fb - fa || b.spectacularity - a.spectacularity;
+          }
           case 'spectacularity':
             return b.spectacularity - a.spectacularity || a.difficulty - b.difficulty;
           case 'difficulty-asc':
@@ -271,7 +519,7 @@ export function App() {
             return comparePrCodes(a.prCode, b.prCode);
         }
       });
-  }, [hikes, filters, sortBy, travelTimes]);
+  }, [hikes, filters, favorites, sortBy, travelTimes]);
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-slate-950 text-slate-100">
@@ -288,6 +536,12 @@ export function App() {
         onChangeViewMode={setViewMode}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
+        activeMember={activeMember}
+        activeMemberFavoriteCount={activeMemberFavoriteCount}
+        onOpenMemberPicker={() => {
+          setPendingFavoriteHike(null);
+          setMemberPickerOpen(true);
+        }}
       />
 
       {error ? (
@@ -311,6 +565,10 @@ export function App() {
           hikes={hikes}
           origin={origin}
           travelTimes={travelTimes}
+          members={members}
+          favorites={favorites}
+          activeMemberId={activeMemberId}
+          onToggleFavorite={handleToggleFavorite}
           onOpenOnMap={handleOpenOnMap}
         />
       ) : (
@@ -331,6 +589,10 @@ export function App() {
             onChangeSort={setSortBy}
             open={sidebarOpen}
             onClose={() => setSidebarOpen(false)}
+            members={members}
+            favorites={favorites}
+            activeMemberId={activeMemberId}
+            onToggleFavorite={handleToggleFavorite}
           />
 
           <MadeiraMap
@@ -343,6 +605,8 @@ export function App() {
             drivingRoute={drivingRoute}
             showDrivingRoute={showDrivingRoute}
             pickingOrigin={pickingOrigin}
+            members={members}
+            favorites={favorites}
             onSelectHike={handleSelectHike}
             onHoverHike={setHoveredHikeId}
             onPickOriginCoords={handlePickOriginCoords}
@@ -360,9 +624,31 @@ export function App() {
             onToggleDrivingRoute={() => setShowDrivingRoute((v) => !v)}
             meta={meta}
             onClose={() => setSelectedHikeId(null)}
+            members={members}
+            favoritedByMemberIds={
+              selectedHike ? favorites[selectedHike.id] || [] : []
+            }
+            activeMember={activeMember}
+            onToggleFavorite={handleToggleFavorite}
+            onOpenMemberPicker={() => {
+              setPendingFavoriteHike(null);
+              setMemberPickerOpen(true);
+            }}
           />
         </main>
       )}
+
+      <MemberPickerModal
+        open={memberPickerOpen}
+        members={members}
+        favorites={favorites}
+        activeMemberId={activeMemberId}
+        pendingHikeName={pendingFavoriteHike?.name ?? null}
+        onSelectMember={handleSelectMember}
+        onAddMember={handleAddMember}
+        onDeleteMember={handleDeleteMember}
+        onDismiss={handleDismissMemberPicker}
+      />
     </div>
   );
 }

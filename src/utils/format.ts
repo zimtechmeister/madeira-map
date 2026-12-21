@@ -134,3 +134,21 @@ export function comparePrCodes(a: string | null, b: string | null): number {
   const [bMaj, bMin = 0] = b.split('.').map(Number);
   return aMaj - bMaj || aMin - bMin;
 }
+
+export const MEMBER_COLOR_PALETTE = [
+  '#10b981',
+  '#38bdf8',
+  '#f43f5e',
+  '#f59e0b',
+  '#a855f7',
+  '#ec4899',
+  '#14b8a6',
+  '#fb923c',
+];
+
+export function getMemberInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}

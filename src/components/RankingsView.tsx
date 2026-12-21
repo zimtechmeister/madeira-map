@@ -3,6 +3,7 @@ import {
   Bus,
   Car,
   Flame,
+  Heart,
   MapPin,
   Mountain,
   Navigation,
@@ -11,12 +12,20 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react';
-import type { Hike, HikeTravelTime, Origin, SortOption } from '../types';
+import type {
+  FamilyMember,
+  FavoritesMap,
+  Hike,
+  HikeTravelTime,
+  Origin,
+  SortOption,
+} from '../types';
 import {
   buildGoogleMapsUrl,
   comparePrCodes,
   formatMinutes,
   getDifficultyMeta,
+  getMemberInitials,
   getStatusMeta,
 } from '../utils/format';
 
@@ -24,6 +33,10 @@ interface RankingsViewProps {
   hikes: Hike[];
   origin: Origin;
   travelTimes: Record<string, HikeTravelTime>;
+  members: FamilyMember[];
+  favorites: FavoritesMap;
+  activeMemberId: string | null;
+  onToggleFavorite: (hike: Hike, memberId?: string) => void;
   onOpenOnMap: (hike: Hike) => void;
 }
 
@@ -31,12 +44,35 @@ export function RankingsView({
   hikes,
   origin,
   travelTimes,
+  members,
+  favorites,
+  activeMemberId,
+  onToggleFavorite,
   onOpenOnMap,
 }: RankingsViewProps) {
   const [sortBy, setSortBy] = useState<SortOption>('spectacularity');
   const [openOnly, setOpenOnly] = useState(false);
   const [busOnly, setBusOnly] = useState(false);
+  const [favoriteFilter, setFavoriteFilter] = useState<'all' | 'any' | string>('all');
   const [search, setSearch] = useState('');
+
+  const membersById = useMemo(
+    () => new Map(members.map((m) => [m.id, m])),
+    [members]
+  );
+
+  const activeMember = activeMemberId ? membersById.get(activeMemberId) ?? null : null;
+
+  const effectiveFavoriteFilter =
+    favoriteFilter === 'all' ||
+    favoriteFilter === 'any' ||
+    membersById.has(favoriteFilter)
+      ? favoriteFilter
+      : 'all';
+
+  const totalFamilyFavoritedHikes = useMemo(() => {
+    return hikes.filter((h) => (favorites[h.id]?.length ?? 0) > 0).length;
+  }, [hikes, favorites]);
 
   const topOpenSpectacular = useMemo(
     () =>
@@ -70,6 +106,11 @@ export function RankingsView({
       .filter((h) => {
         if (openOnly && h.status === 'closed') return false;
         if (busOnly && !travelTimes[h.id]?.bus.accessible) return false;
+        if (effectiveFavoriteFilter === 'any') {
+          if ((favorites[h.id]?.length ?? 0) === 0) return false;
+        } else if (effectiveFavoriteFilter !== 'all') {
+          if (!(favorites[h.id] || []).includes(effectiveFavoriteFilter)) return false;
+        }
         if (!q) return true;
         return (
           h.name.toLowerCase().includes(q) ||
@@ -80,6 +121,11 @@ export function RankingsView({
       })
       .sort((a, b) => {
         switch (sortBy) {
+          case 'favorites': {
+            const fa = favorites[a.id]?.length ?? 0;
+            const fb = favorites[b.id]?.length ?? 0;
+            return fb - fa || b.spectacularity - a.spectacularity;
+          }
           case 'spectacularity':
             return b.spectacularity - a.spectacularity || a.difficulty - b.difficulty;
           case 'difficulty-desc':
@@ -102,7 +148,7 @@ export function RankingsView({
             return comparePrCodes(a.prCode, b.prCode);
         }
       });
-  }, [hikes, openOnly, busOnly, search, sortBy, travelTimes]);
+  }, [hikes, openOnly, busOnly, effectiveFavoriteFilter, favorites, search, sortBy, travelTimes]);
 
   return (
     <div className="flex-1 overflow-y-auto bg-slate-950 p-4 sm:p-6">
@@ -273,11 +319,53 @@ export function RankingsView({
               <Bus className="h-3.5 w-3.5" />
               Bus / Shuttle
             </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setFavoriteFilter((cur) => (cur === 'any' ? 'all' : 'any'))
+              }
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                effectiveFavoriteFilter === 'any'
+                  ? 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40'
+                  : 'bg-slate-800/80 text-slate-400 hover:text-white'
+              }`}
+            >
+              <Heart
+                className={`h-3.5 w-3.5 ${
+                  effectiveFavoriteFilter === 'any' ? 'fill-rose-400 text-rose-400' : ''
+                }`}
+              />
+              Family ({totalFamilyFavoritedHikes})
+            </button>
+
+            {activeMember && (
+              <button
+                type="button"
+                onClick={() =>
+                  setFavoriteFilter((cur) =>
+                    cur === activeMember.id ? 'all' : activeMember.id
+                  )
+                }
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  effectiveFavoriteFilter === activeMember.id
+                    ? 'bg-rose-500/20 text-rose-200 ring-1 ring-rose-500/40'
+                    : 'bg-slate-800/80 text-slate-400 hover:text-white'
+                }`}
+              >
+                <span
+                  className="inline-block h-2 w-2 rounded-full"
+                  style={{ backgroundColor: activeMember.color }}
+                />
+                {activeMember.name}
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
             {[
               { id: 'spectacularity', label: 'Spectacularity' },
+              { id: 'favorites', label: 'Most Favorited' },
               { id: 'difficulty-desc', label: 'Hardest' },
               { id: 'difficulty-asc', label: 'Easiest' },
               { id: 'value', label: 'Best Value' },
@@ -302,11 +390,17 @@ export function RankingsView({
 
         {/* Full Comparison Table */}
         <div className="overflow-x-auto rounded-2xl border border-slate-800/90 bg-slate-900/50 shadow-xl">
-          <table className="w-full min-w-[880px] border-collapse text-left text-xs">
+          <table className="w-full min-w-[940px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-800 bg-slate-900/90 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 <th className="px-3 py-3 text-center w-12">#</th>
                 <th className="px-3 py-3">Trail</th>
+                <th className="px-3 py-3">
+                  <span className="inline-flex items-center gap-1 text-rose-300">
+                    <Heart className="h-3.5 w-3.5" />
+                    Favs
+                  </span>
+                </th>
                 <th className="px-3 py-3">Status</th>
                 <th className="px-3 py-3 w-40">Spectacularity</th>
                 <th className="px-3 py-3 w-40">Difficulty</th>
@@ -331,6 +425,13 @@ export function RankingsView({
                 const statusMeta = getStatusMeta(hike.status);
                 const diffMeta = getDifficultyMeta(hike.difficultyTier);
                 const travel = travelTimes[hike.id];
+                const favIds = favorites[hike.id] || [];
+                const favMembers = favIds
+                  .map((id) => membersById.get(id))
+                  .filter((m): m is FamilyMember => Boolean(m));
+                const isMine = activeMemberId
+                  ? favIds.includes(activeMemberId)
+                  : false;
 
                 return (
                   <tr
@@ -355,6 +456,65 @@ export function RankingsView({
                             {hike.region}
                           </div>
                         </div>
+                      </div>
+                    </td>
+
+                    <td className="px-3 py-3">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleFavorite(hike);
+                          }}
+                          title={
+                            activeMember
+                              ? isMine
+                                ? `Remove from ${activeMember.name}'s favorites`
+                                : `Favorite as ${activeMember.name}`
+                              : 'Select your name to favorite'
+                          }
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold transition-colors ${
+                            isMine
+                              ? 'border-rose-500/45 bg-rose-500/20 text-rose-300 hover:bg-rose-500/30'
+                              : favMembers.length > 0
+                                ? 'border-rose-500/25 bg-rose-500/10 text-rose-200 hover:border-rose-500/45'
+                                : 'border-slate-700/80 bg-slate-800/70 text-slate-400 hover:border-rose-500/40 hover:text-rose-300'
+                          }`}
+                        >
+                          <Heart
+                            className={`h-3 w-3 ${
+                              isMine
+                                ? 'fill-rose-400 text-rose-400'
+                                : favMembers.length > 0
+                                  ? 'fill-rose-400/50 text-rose-300'
+                                  : ''
+                            }`}
+                          />
+                          {favMembers.length > 0 && (
+                            <span className="font-mono-num">{favMembers.length}</span>
+                          )}
+                        </button>
+
+                        {favMembers.length > 0 && (
+                          <div className="flex -space-x-1">
+                            {favMembers.slice(0, 3).map((m) => (
+                              <span
+                                key={m.id}
+                                title={m.name}
+                                className="flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-bold text-white ring-1 ring-slate-950"
+                                style={{ backgroundColor: m.color }}
+                              >
+                                {getMemberInitials(m.name)}
+                              </span>
+                            ))}
+                            {favMembers.length > 3 && (
+                              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-700 text-[9px] font-bold text-slate-200 ring-1 ring-slate-950">
+                                +{favMembers.length - 3}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </td>
 

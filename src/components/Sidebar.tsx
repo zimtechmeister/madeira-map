@@ -1,6 +1,7 @@
 import {
   Bus,
   Car,
+  Heart,
   Mountain,
   Navigation,
   Search,
@@ -10,6 +11,8 @@ import {
   Ruler,
 } from 'lucide-react';
 import type {
+  FamilyMember,
+  FavoritesMap,
   FilterState,
   Hike,
   HikeTravelTime,
@@ -21,6 +24,7 @@ import {
   buildGoogleMapsUrl,
   formatMinutes,
   getDifficultyMeta,
+  getMemberInitials,
   getStatusMeta,
 } from '../utils/format';
 
@@ -40,6 +44,10 @@ interface SidebarProps {
   onChangeSort: (sort: SortOption) => void;
   open: boolean;
   onClose: () => void;
+  members: FamilyMember[];
+  favorites: FavoritesMap;
+  activeMemberId: string | null;
+  onToggleFavorite: (hike: Hike, memberId?: string) => void;
 }
 
 const TYPE_OPTIONS: { value: 'all' | TrailType; label: string }[] = [
@@ -66,13 +74,23 @@ export function Sidebar({
   onChangeSort,
   open,
   onClose,
+  members,
+  favorites,
+  activeMemberId,
+  onToggleFavorite,
 }: SidebarProps) {
+  const memberById = new Map(members.map((m) => [m.id, m]));
+  const totalFavoritedHikes = Object.keys(favorites).filter(
+    (id) => (favorites[id]?.length ?? 0) > 0
+  ).length;
+
   const hasActiveFilters =
     filters.search.trim() !== '' ||
     filters.status !== 'all' ||
     filters.type !== 'all' ||
     filters.difficulty !== 'all' ||
-    filters.busOnly;
+    filters.busOnly ||
+    filters.favoriteFilter !== 'all';
 
   return (
     <aside
@@ -177,6 +195,60 @@ export function Sidebar({
           ))}
         </div>
 
+        {/* Family Favorites Filter Strip */}
+        {(members.length > 0 || totalFavoritedHikes > 0) && (
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={() =>
+                onChangeFilters({
+                  ...filters,
+                  favoriteFilter: filters.favoriteFilter === 'any' ? 'all' : 'any',
+                })
+              }
+              className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-all ${
+                filters.favoriteFilter === 'any'
+                  ? 'bg-rose-500/20 text-rose-200 ring-1 ring-rose-400/45'
+                  : 'bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-rose-200'
+              }`}
+            >
+              <Heart
+                className={`h-3 w-3 ${
+                  filters.favoriteFilter === 'any' ? 'fill-rose-400 text-rose-400' : 'text-rose-400'
+                }`}
+              />
+              Family ({totalFavoritedHikes})
+            </button>
+
+            {members.map((member) => {
+              const active = filters.favoriteFilter === member.id;
+              return (
+                <button
+                  key={member.id}
+                  type="button"
+                  onClick={() =>
+                    onChangeFilters({
+                      ...filters,
+                      favoriteFilter: active ? 'all' : member.id,
+                    })
+                  }
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-semibold transition-all ${
+                    active
+                      ? 'bg-slate-800 text-white ring-1 ring-rose-400/50'
+                      : 'bg-slate-900/80 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                  }`}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: member.color }}
+                  />
+                  {member.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* Sort & Result Count */}
         <div className="flex items-center justify-between gap-2 pt-0.5">
           <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
@@ -192,6 +264,7 @@ export function Sidebar({
                     type: 'all',
                     difficulty: 'all',
                     busOnly: false,
+                    favoriteFilter: 'all',
                   })
                 }
                 className="ml-1 text-emerald-400 hover:underline"
@@ -209,6 +282,7 @@ export function Sidebar({
               className="appearance-none rounded-lg border border-slate-800 bg-slate-900 py-1 pl-6 pr-2.5 text-[11px] font-medium text-slate-200 focus:border-emerald-500 focus:outline-none"
             >
               <option value="spectacularity">Top Spectacularity</option>
+              <option value="favorites">Most Favorited (Family)</option>
               <option value="value">Best Reward / Effort</option>
               <option value="difficulty-asc">Easiest First</option>
               <option value="difficulty-desc">Hardest First</option>
@@ -239,6 +313,11 @@ export function Sidebar({
             const statusMeta = getStatusMeta(hike.status);
             const diffMeta = getDifficultyMeta(hike.difficultyTier);
             const travel = travelTimes[hike.id];
+            const favMemberIds = favorites[hike.id] || [];
+            const favMembers = favMemberIds
+              .map((id) => memberById.get(id))
+              .filter((m): m is FamilyMember => Boolean(m));
+            const isMyFav = Boolean(activeMemberId && favMemberIds.includes(activeMemberId));
 
             const mapsUrl = buildGoogleMapsUrl(
               origin,
@@ -268,7 +347,7 @@ export function Sidebar({
                     : 'border-slate-800/80 bg-slate-900/60 hover:border-slate-700/90 hover:bg-slate-900/90'
                 }`}
               >
-                {/* Top Row: PR Badge + Status + Spec Rank */}
+                {/* Top Row: PR Badge + Status + Favorite + Spec Rank */}
                 <div className="mb-1.5 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="shrink-0 rounded-md bg-slate-800 px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-slate-100 ring-1 ring-slate-700">
@@ -284,7 +363,38 @@ export function Sidebar({
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleFavorite(hike);
+                      }}
+                      title={
+                        isMyFav
+                          ? 'Remove from your favorites'
+                          : activeMemberId
+                          ? 'Mark as favorite'
+                          : 'Pick your name to favorite this hike'
+                      }
+                      className={`inline-flex h-6 items-center gap-1 rounded-full border px-1.5 transition-colors ${
+                        isMyFav
+                          ? 'border-rose-400/50 bg-rose-500/20 text-rose-300'
+                          : favMembers.length > 0
+                          ? 'border-rose-500/30 bg-rose-500/10 text-rose-300/80 hover:border-rose-400/50 hover:text-rose-200'
+                          : 'border-slate-800 bg-slate-900/90 text-slate-500 hover:border-rose-500/40 hover:text-rose-300'
+                      }`}
+                    >
+                      <Heart
+                        className={`h-3 w-3 ${isMyFav ? 'fill-rose-400 text-rose-400' : ''}`}
+                      />
+                      {favMembers.length > 0 && (
+                        <span className="font-mono-num text-[10px] font-bold">
+                          {favMembers.length}
+                        </span>
+                      )}
+                    </button>
+
                     <span
                       title={`Spectacularity Rank #${hike.spectacularityRank}`}
                       className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-mono-num text-[11px] font-bold text-amber-300 ring-1 ring-amber-500/30"
@@ -307,6 +417,29 @@ export function Sidebar({
                     {hike.subtitle} · {hike.region}
                   </p>
                 </div>
+
+                {/* Who Favorited Strip */}
+                {favMembers.length > 0 && (
+                  <div
+                    className="mb-2 flex flex-wrap items-center gap-1"
+                    title={`Favorited by ${favMembers.map((m) => m.name).join(', ')}`}
+                  >
+                    {favMembers.map((member) => (
+                      <span
+                        key={member.id}
+                        className="inline-flex items-center gap-1 rounded-full border border-slate-700/80 bg-slate-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-200"
+                      >
+                        <span
+                          className="flex h-3.5 w-3.5 items-center justify-center rounded-full text-[8px] font-extrabold text-slate-950"
+                          style={{ backgroundColor: member.color }}
+                        >
+                          {getMemberInitials(member.name)}
+                        </span>
+                        {member.name}
+                      </span>
+                    ))}
+                  </div>
+                )}
 
                 {/* Bottom Metrics: Difficulty, Distance, Car & Bus times + Directions */}
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">

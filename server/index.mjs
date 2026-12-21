@@ -13,6 +13,13 @@ import {
 import { getLiveIfcnStatuses, IFCN_URL } from './services/ifcnStatus.mjs';
 import { computeBatchTravelTimes, fetchDrivingRoute } from './services/routing.mjs';
 import { hasCartoApiKey, handleCartoTileRequest } from './services/cartoTiles.mjs';
+import {
+  getFavoritesState,
+  addFamilyMember,
+  removeFamilyMember,
+  toggleHikeFavorite,
+  FAVORITES_FILE,
+} from './services/favoritesStore.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STATIC_DIR = process.env.STATIC_DIR || path.resolve(__dirname, '../dist');
@@ -45,6 +52,7 @@ const diffSorted = [...MADEIRA_HIKES].sort(
 
 const specRankById = new Map(specSorted.map((h, i) => [h.id, i + 1]));
 const diffRankById = new Map(diffSorted.map((h, i) => [h.id, i + 1]));
+const VALID_HIKE_IDS = new Set(MADEIRA_HIKES.map((h) => h.id));
 
 function sendJson(res, statusCode, data) {
   const payload = JSON.stringify(data);
@@ -240,15 +248,53 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, route);
     }
 
+    if (pathname === '/api/favorites' && req.method === 'GET') {
+      const state = await getFavoritesState();
+      return sendJson(res, 200, state);
+    }
+
+    if (pathname === '/api/favorites/members' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const result = await addFamilyMember({
+        name: body.name,
+        color: body.color,
+      });
+      return sendJson(res, result.created ? 201 : 200, result);
+    }
+
+    if (pathname.startsWith('/api/favorites/members/') && req.method === 'DELETE') {
+      const memberId = decodeURIComponent(
+        pathname.slice('/api/favorites/members/'.length)
+      );
+      const state = await removeFamilyMember(memberId);
+      return sendJson(res, 200, state);
+    }
+
+    if (pathname === '/api/favorites/toggle' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const result = await toggleHikeFavorite({
+        hikeId: body.hikeId,
+        memberId: body.memberId,
+        validHikeIds: VALID_HIKE_IDS,
+      });
+      return sendJson(res, 200, result);
+    }
+
     if (pathname.startsWith('/api/')) {
       return sendJson(res, 404, { error: 'API route not found' });
     }
 
     return await serveStatic(req, res, pathname);
   } catch (err) {
-    console.error('Request error:', err);
+    const statusCode =
+      err && typeof err === 'object' && 'statusCode' in err && Number.isInteger(err.statusCode)
+        ? err.statusCode
+        : 500;
+    if (statusCode >= 500) {
+      console.error('Request error:', err);
+    }
     if (!res.headersSent) {
-      sendJson(res, 500, {
+      sendJson(res, statusCode, {
         error: err instanceof Error ? err.message : 'Internal server error',
       });
     }
@@ -261,6 +307,7 @@ getLiveIfcnStatuses().catch(() => {});
 server.listen(PORT, HOST, () => {
   console.log(`Madeira Trails server listening on http://${HOST}:${PORT}`);
   console.log(`Static assets directory: ${STATIC_DIR}`);
+  console.log(`Favorites storage file: ${FAVORITES_FILE}`);
 });
 
 function shutdown(signal) {

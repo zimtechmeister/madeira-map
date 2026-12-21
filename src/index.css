@@ -91,6 +91,7 @@
 
 /* Custom Trail Marker Pill */
 .trail-pin {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -107,6 +108,31 @@
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(0, 0, 0, 0.35);
   transition: transform 0.16s ease, box-shadow 0.16s ease;
   cursor: pointer;
+}
+
+.trail-pin-fav {
+  box-shadow: 0 0 0 2.5px rgba(244, 63, 94, 0.55), 0 6px 16px rgba(0, 0, 0, 0.55);
+}
+
+.trail-pin-heart {
+  position: absolute;
+  top: -8px;
+  right: -7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 9999px;
+  background: #e11d48;
+  border: 1.5px solid #ffffff;
+  color: #ffffff;
+  font-family: var(--font-sans);
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
 }
 
 .trail-pin:hover {

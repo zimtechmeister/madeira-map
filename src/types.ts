@@ -118,8 +118,18 @@ export interface HikesMeta {
   simplificaFeeUrl: string;
 }
 
+export interface FamilyMember {
+  id: string;
+  name: string;
+  color: string;
+  createdAt?: string;
+}
+
+export type FavoritesMap = Record<string, string[]>;
+
 export type SortOption =
   | 'spectacularity'
+  | 'favorites'
   | 'difficulty-asc'
   | 'difficulty-desc'
   | 'value'
@@ -133,4 +143,5 @@ export interface FilterState {
   type: 'all' | TrailType;
   difficulty: 'all' | DifficultyTier;
   busOnly: boolean;
+  favoriteFilter: 'all' | 'any' | string; // 'all', 'any' (anyone's fav), or a FamilyMember['id']
 }

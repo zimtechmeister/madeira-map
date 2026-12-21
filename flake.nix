@@ -112,6 +112,13 @@
               description = "Optional runtime file path containing a CARTO basemaps API key (loaded via systemd LoadCredential to proxy Light/Dark tiles server-side without exposing the key).";
             };
 
+            familyMembers = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default = [ ];
+              example = [ "Tim" "Anna" "Mom" ];
+              description = "Optional initial list of family member names seeded on first start for shared favorites (more can be added/removed from the UI).";
+            };
+
             defaultOrigin = {
               name = lib.mkOption {
                 type = lib.types.nullOr lib.types.str;
@@ -149,6 +156,9 @@
                   PORT = toString cfg.port;
                   IFCN_REFRESH_MINUTES = toString cfg.ifcnRefreshMinutes;
                 }
+                // lib.optionalAttrs (cfg.familyMembers != [ ]) {
+                  DEFAULT_FAMILY_MEMBERS = lib.concatStringsSep "," cfg.familyMembers;
+                }
                 // lib.optionalAttrs (cfg.defaultOrigin.name != null) {
                   DEFAULT_ORIGIN_NAME = cfg.defaultOrigin.name;
                 }
@@ -165,6 +175,8 @@
                   Restart = "on-failure";
                   RestartSec = "5s";
                   DynamicUser = true;
+                  StateDirectory = "madeira-map";
+                  StateDirectoryMode = "0750";
                   NoNewPrivileges = true;
                   PrivateTmp = true;
                   PrivateDevices = true;

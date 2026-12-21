@@ -8,9 +8,11 @@ import {
   EyeOff,
   FileText,
   Footprints,
+  Heart,
   Mountain,
   Navigation,
   ParkingCircle,
+  Plus,
   ShieldAlert,
   Sparkles,
   Ticket,
@@ -20,6 +22,7 @@ import {
 } from 'lucide-react';
 import type {
   DrivingRoute,
+  FamilyMember,
   Hike,
   HikesMeta,
   HikeTravelTime,
@@ -29,6 +32,7 @@ import {
   buildGoogleMapsUrl,
   formatMinutes,
   getDifficultyMeta,
+  getMemberInitials,
   getStatusMeta,
   getTypeLabel,
 } from '../utils/format';
@@ -44,6 +48,11 @@ interface HikeDetailDrawerProps {
   onToggleDrivingRoute: () => void;
   meta: HikesMeta | null;
   onClose: () => void;
+  members: FamilyMember[];
+  favoritedByMemberIds: string[];
+  activeMember: FamilyMember | null;
+  onToggleFavorite: (hike: Hike, memberId?: string) => void;
+  onOpenMemberPicker: () => void;
 }
 
 function MeterDots({ value, max = 5, activeClass }: { value: number; max?: number; activeClass: string }) {
@@ -72,6 +81,11 @@ export function HikeDetailDrawer({
   onToggleDrivingRoute,
   meta,
   onClose,
+  members,
+  favoritedByMemberIds,
+  activeMember,
+  onToggleFavorite,
+  onOpenMemberPicker,
 }: HikeDetailDrawerProps) {
   if (!hike) return null;
 
@@ -86,6 +100,7 @@ export function HikeDetailDrawer({
   const transitMapsUrl = buildGoogleMapsUrl(origin, hike.start, 'transit');
   const walkMapsUrl = buildGoogleMapsUrl(origin, hike.start, 'walking');
   const isWalkable = bus?.mode === 'walk' || (carDistance !== undefined && carDistance <= 3.5);
+  const isMyFav = Boolean(activeMember && favoritedByMemberIds.includes(activeMember.id));
 
   return (
     <aside className="fixed inset-x-0 bottom-0 top-14 z-40 flex flex-col border-l border-slate-800/90 bg-slate-950/96 shadow-2xl shadow-black/80 backdrop-blur-2xl sm:inset-x-auto sm:right-0 sm:w-[440px] lg:w-[460px]">
@@ -109,14 +124,40 @@ export function HikeDetailDrawer({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl border border-slate-800 bg-slate-900 p-1.5 text-slate-400 transition-colors hover:border-slate-700 hover:bg-slate-800 hover:text-white"
-            title="Close details"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onToggleFavorite(hike)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                isMyFav
+                  ? 'border-rose-400/60 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30'
+                  : 'border-slate-800 bg-slate-900 text-slate-300 hover:border-rose-500/45 hover:bg-rose-500/10 hover:text-rose-200'
+              }`}
+              title={
+                activeMember
+                  ? isMyFav
+                    ? `Remove favorite for ${activeMember.name}`
+                    : `Favorite as ${activeMember.name}`
+                  : 'Pick your name to favorite this hike'
+              }
+            >
+              <Heart
+                className={`h-3.5 w-3.5 ${
+                  isMyFav ? 'fill-rose-400 text-rose-400' : ''
+                }`}
+              />
+              <span>{isMyFav ? 'Favorited' : 'Favorite'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl border border-slate-800 bg-slate-900 p-1.5 text-slate-400 transition-colors hover:border-slate-700 hover:bg-slate-800 hover:text-white"
+              title="Close details"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <h2 className="font-display text-xl font-extrabold leading-tight text-white">
@@ -208,6 +249,70 @@ export function HikeDetailDrawer({
 
       {/* Scrollable Body */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {/* Family Favorites Section */}
+        <section className="rounded-2xl border border-rose-500/20 bg-slate-900/70 p-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-rose-300">
+              <Heart className="h-3.5 w-3.5 text-rose-400" />
+              Family Favorites
+              {favoritedByMemberIds.length > 0 && (
+                <span className="rounded-full bg-rose-500/20 px-1.5 py-0.5 font-mono-num text-[10px] text-rose-200">
+                  {favoritedByMemberIds.length}
+                </span>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={onOpenMemberPicker}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-800/80 px-2 py-0.5 text-[10px] font-semibold text-slate-300 transition-colors hover:border-rose-400/50 hover:text-white"
+            >
+              <Plus className="h-3 w-3" />
+              {members.length > 0 ? 'Add / Switch' : 'Add Family Member'}
+            </button>
+          </div>
+
+          {members.length === 0 ? (
+            <p className="text-xs text-slate-400">
+              Add your name or family members to tap and vote on favorite hikes together.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {members.map((member) => {
+                const liked = favoritedByMemberIds.includes(member.id);
+                return (
+                  <button
+                    key={member.id}
+                    type="button"
+                    onClick={() => onToggleFavorite(hike, member.id)}
+                    title={
+                      liked
+                        ? `Remove ${member.name}'s favorite`
+                        : `Mark as favorite for ${member.name}`
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all ${
+                      liked
+                        ? 'border-rose-400/60 bg-rose-500/20 text-white shadow-sm'
+                        : 'border-slate-800 bg-slate-950/75 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                    }`}
+                  >
+                    <span
+                      className="flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-extrabold text-slate-950"
+                      style={{ backgroundColor: member.color }}
+                    >
+                      {getMemberInitials(member.name)}
+                    </span>
+                    <span>{member.name}</span>
+                    <Heart
+                      className={`h-3 w-3 ${
+                        liked ? 'fill-rose-400 text-rose-400' : 'text-slate-600'
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
         {/* Rankings Showcase: Spectacularity & Difficulty */}
         <div className="grid grid-cols-2 gap-2.5">
           {/* Spectacularity Card */}
