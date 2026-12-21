@@ -79,6 +79,8 @@ async function buildHikesPayload({ forceRefresh = false } = {}) {
       live && live.status !== 'unknown'
         ? live.notice
         : hike.fallbackStatusNote;
+    const statusNoticeOriginal =
+      live && live.status !== 'unknown' ? live.originalNotice || null : null;
 
     // Effort-to-reward score (higher spectacularity + lower difficulty = higher score)
     const valueScore =
@@ -88,6 +90,7 @@ async function buildHikesPayload({ forceRefresh = false } = {}) {
       ...hike,
       status,
       statusNotice,
+      statusNoticeOriginal,
       statusSource: live ? 'ifcn-live' : hike.prCode ? 'snapshot' : 'unclassified',
       panelUrl: live?.panelUrl || null,
       officialPassingPlaces: live?.passingPlaces || null,

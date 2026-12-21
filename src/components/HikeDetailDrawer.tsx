@@ -86,7 +86,7 @@ export function HikeDetailDrawer({
   const transitMapsUrl = buildGoogleMapsUrl(origin, hike.start, 'transit');
 
   return (
-    <aside className="fixed inset-x-0 bottom-0 top-14 z-[920] flex flex-col border-l border-slate-800/90 bg-slate-950/96 shadow-2xl shadow-black/80 backdrop-blur-2xl sm:inset-x-auto sm:right-0 sm:w-[440px] lg:w-[460px]">
+    <aside className="fixed inset-x-0 bottom-0 top-14 z-40 flex flex-col border-l border-slate-800/90 bg-slate-950/96 shadow-2xl shadow-black/80 backdrop-blur-2xl sm:inset-x-auto sm:right-0 sm:w-[440px] lg:w-[460px]">
       {/* Sticky Top Header */}
       <div className="shrink-0 border-b border-slate-800/90 bg-gradient-to-b from-slate-900/95 to-slate-950/95 p-4">
         <div className="mb-2 flex items-start justify-between gap-2">
@@ -136,13 +136,25 @@ export function HikeDetailDrawer({
             }`}
           >
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <div>
-              <span className="font-semibold">
-                {hike.statusSource === 'ifcn-live'
-                  ? 'Live IFCN Notice: '
-                  : 'Trail Advisory: '}
-              </span>
-              {hike.statusNotice || 'Check official IFCN portal before departure.'}
+            <div className="min-w-0 flex-1">
+              <div>
+                <span className="font-semibold">
+                  {hike.statusSource === 'ifcn-live'
+                    ? 'Live IFCN Notice: '
+                    : 'Trail Advisory: '}
+                </span>
+                {hike.statusNotice || 'Check official IFCN portal before departure.'}
+              </div>
+              {hike.statusNoticeOriginal && (
+                <details className="mt-1.5 text-[11px] opacity-80">
+                  <summary className="cursor-pointer select-none font-medium hover:opacity-100">
+                    Original Portuguese (IFCN)
+                  </summary>
+                  <p className="mt-1 italic leading-snug opacity-90">
+                    {hike.statusNoticeOriginal}
+                  </p>
+                </details>
+              )}
             </div>
           </div>
         )}

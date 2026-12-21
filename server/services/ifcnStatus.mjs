@@ -1,3 +1,5 @@
+import { translateIfcnNotice } from './translateNotice.mjs';
+
 const IFCN_URL =
   'https://ifcn.madeira.gov.pt/atividades-de-natureza/percursos-pedestres-recomendados/percursos-pedestres-recomendados.html';
 const IFCN_BASE = 'https://ifcn.madeira.gov.pt';
@@ -33,6 +35,24 @@ function stripTags(html) {
   return decodeHtmlEntities(html.replace(/<[^>]+>/g, ' '))
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function extractLines(html) {
+  const withBreaks = html
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|li|h[1-6])>/gi, '\n');
+  return decodeHtmlEntities(withBreaks.replace(/<[^>]+>/g, ' '))
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+}
+
+function joinSentences(parts) {
+  return parts
+    .map((p) => p.replace(/^[\s*•–-]+/, '').trim())
+    .filter(Boolean)
+    .map((p) => (/[.!?]$/.test(p) ? p : `${p}.`))
+    .join(' ');
 }
 
 function parseMadeiraTable(html) {
@@ -84,8 +104,12 @@ function parseMadeiraTable(html) {
 
     const nameText = cellMatches[prIdx + 1] ? stripTags(cellMatches[prIdx + 1][1]) : '';
     const distanceText = cellMatches[prIdx + 2] ? stripTags(cellMatches[prIdx + 2][1]) : '';
-    const passingText = cellMatches[prIdx + 3] ? stripTags(cellMatches[prIdx + 3][1]) : '';
-    const statusRaw = cellMatches[prIdx + 4] ? stripTags(cellMatches[prIdx + 4][1]) : '';
+    const passingHtml = cellMatches[prIdx + 3] ? cellMatches[prIdx + 3][1] : '';
+    const passingText = stripTags(passingHtml);
+    const passingLines = extractLines(passingHtml);
+    const statusHtml = cellMatches[prIdx + 4] ? cellMatches[prIdx + 4][1] : '';
+    const statusRaw = stripTags(statusHtml);
+    const statusLines = extractLines(statusHtml);
     const entityText = cellMatches[prIdx + 5] ? stripTags(cellMatches[prIdx + 5][1]) : '';
 
     const upperStatus = statusRaw.toUpperCase();
@@ -95,12 +119,29 @@ function parseMadeiraTable(html) {
     let notice = '';
 
     if (upperStatus.includes('ABERTO') || upperStatus.includes('OPEN')) {
-      const cleanedNotice = statusRaw
-        .replace(/ABERTO\s*\/\s*OPEN/gi, '')
-        .replace(/^\s*ABERTO\b/i, '')
-        .replace(/^\s*OPEN\b/i, '')
-        .replace(/^\s*\((.*)\)\s*$/, '$1')
-        .trim();
+      const cleanedLines = statusLines
+        .map((line) =>
+          line
+            .replace(/ABERTO\s*\/\s*OPEN/gi, '')
+            .replace(/^\s*ABERTO\b/i, '')
+            .replace(/^\s*OPEN\b/i, '')
+            .replace(/^\s*\((.*)\)\s*$/, '$1')
+            .trim()
+        )
+        .filter(Boolean);
+
+      const closedBranchLines = passingLines.filter((line) =>
+        /ENCERRADO|CLOSED|CONDICIONADO/i.test(line)
+      );
+
+      const combinedLines = [...cleanedLines];
+      for (const branch of closedBranchLines) {
+        if (!combinedLines.some((l) => l.toLowerCase().includes(branch.toLowerCase()))) {
+          combinedLines.push(branch);
+        }
+      }
+
+      const cleanedNotice = joinSentences(combinedLines);
 
       const hasRestriction =
         cleanedNotice.length > 8 ||
@@ -111,22 +152,30 @@ function parseMadeiraTable(html) {
 
       status = hasRestriction ? 'restricted' : 'open';
       notice = cleanedNotice;
-      if (!notice && upperPassing.includes('ENCERRADO')) {
-        notice = passingText;
-      }
     } else if (upperStatus.includes('ENCERRADO') || upperStatus.includes('CLOSED')) {
       status = 'closed';
-      const extra = statusRaw
-        .replace(/ENCERRADO\s*\/\s*CLOSED/gi, '')
-        .replace(/\bMAPA\b/gi, '')
-        .trim();
-      notice = extra || 'Closed according to IFCN official trail status.';
+      const extraLines = statusLines
+        .map((line) =>
+          line
+            .replace(/ENCERRADO\s*\/\s*CLOSED/gi, '')
+            .replace(/^\s*ENCERRADO\b/i, '')
+            .replace(/^\s*CLOSED\b/i, '')
+            .replace(/\bMAPA\b/gi, '')
+            .replace(/^\s*\((.*)\)\s*$/, '$1')
+            .trim()
+        )
+        .filter(Boolean);
+      notice =
+        extraLines.length > 0
+          ? joinSentences(extraLines)
+          : 'Closed according to IFCN official trail status.';
     }
 
     results.set(prCode, {
       prCode,
       status,
       notice,
+      originalNotice: null,
       rawStatusText: statusRaw,
       officialName: nameText,
       officialDistance: distanceText,
@@ -137,6 +186,19 @@ function parseMadeiraTable(html) {
   }
 
   return results;
+}
+
+async function translateParsedNotices(parsedMap) {
+  const entries = [...parsedMap.values()].filter((entry) => entry.notice);
+  await Promise.all(
+    entries.map(async (entry) => {
+      const { translated, original, wasTranslated } = await translateIfcnNotice(
+        entry.notice
+      );
+      entry.notice = translated;
+      entry.originalNotice = wasTranslated ? original : null;
+    })
+  );
 }
 
 async function fetchFromIfcn() {
@@ -158,6 +220,7 @@ async function fetchFromIfcn() {
     if (parsed.size < 20) {
       throw new Error(`Unexpectedly small IFCN parse (${parsed.size} trails)`);
     }
+    await translateParsedNotices(parsed);
     cache = {
       fetchedAt: new Date().toISOString(),
       source: 'live-ifcn',

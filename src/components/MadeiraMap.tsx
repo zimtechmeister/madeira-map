@@ -340,12 +340,12 @@ export function MadeiraMap({
   }
 
   return (
-    <div className="relative h-full w-full flex-1 overflow-hidden">
-      <div ref={containerRef} className="h-full w-full" />
+    <div className="relative z-0 isolate h-full w-full flex-1 overflow-hidden">
+      <div ref={containerRef} className="relative z-0 isolate h-full w-full" />
 
       {/* Picking Origin Mode Banner */}
       {pickingOrigin && (
-        <div className="absolute left-1/2 top-3 z-[800] flex -translate-x-1/2 items-center gap-2.5 rounded-2xl border border-sky-400/70 bg-slate-950/92 px-4 py-2 text-xs font-semibold text-sky-100 shadow-2xl shadow-sky-950/60 backdrop-blur-xl">
+        <div className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-2xl border border-sky-400/70 bg-slate-950/92 px-4 py-2 text-xs font-semibold text-sky-100 shadow-2xl shadow-sky-950/60 backdrop-blur-xl">
           <Crosshair className="h-4 w-4 animate-pulse text-sky-400" />
           <span>Click anywhere on Madeira to place your starting spot</span>
           <button
@@ -360,7 +360,7 @@ export function MadeiraMap({
 
       {/* Top-Right Floating Map Controls */}
       <div
-        className={`absolute top-3 z-[750] flex flex-col items-end gap-2 transition-all duration-200 ${
+        className={`absolute top-3 z-10 flex flex-col items-end gap-2 transition-all duration-200 ${
           selectedHike ? 'right-3 sm:right-[452px] lg:right-[472px]' : 'right-3'
         }`}
       >
@@ -393,7 +393,7 @@ export function MadeiraMap({
       </div>
 
       {/* Bottom-Left Compact Legend */}
-      <div className="pointer-events-none absolute bottom-3 left-3 z-[750] hidden sm:flex items-center gap-3 rounded-xl border border-slate-800/90 bg-slate-950/85 px-3 py-1.5 text-[11px] text-slate-300 shadow-xl backdrop-blur-xl">
+      <div className="pointer-events-none absolute bottom-3 left-3 z-10 hidden sm:flex items-center gap-3 rounded-xl border border-slate-800/90 bg-slate-950/85 px-3 py-1.5 text-[11px] text-slate-300 shadow-xl backdrop-blur-xl">
         <span className="flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-emerald-300/60" />
           Open

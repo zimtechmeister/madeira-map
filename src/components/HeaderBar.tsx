@@ -85,7 +85,7 @@ export function HeaderBar({
   }
 
   return (
-    <header className="relative z-[1000] flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 bg-slate-950/92 px-3 backdrop-blur-xl sm:px-4">
+    <header className="relative z-50 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 bg-slate-950/92 px-3 backdrop-blur-xl sm:px-4">
       {/* Left: Mobile Sidebar Toggle + Brand */}
       <div className="flex items-center gap-2.5 min-w-0">
         {viewMode === 'map' && (

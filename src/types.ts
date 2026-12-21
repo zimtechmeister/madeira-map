@@ -65,6 +65,7 @@ export interface Hike {
   managingEntity: string;
   status: TrailStatus;
   statusNotice: string;
+  statusNoticeOriginal?: string | null;
   statusSource: 'ifcn-live' | 'snapshot' | 'unclassified';
   panelUrl: string | null;
   officialPassingPlaces: string | null;

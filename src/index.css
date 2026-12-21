@@ -49,6 +49,12 @@
 .leaflet-container {
   background: #0b1623 !important;
   font-family: var(--font-sans) !important;
+  z-index: 0;
+}
+
+.leaflet-top,
+.leaflet-bottom {
+  z-index: 640 !important;
 }
 
 .leaflet-control-attribution {

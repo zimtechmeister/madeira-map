@@ -71,7 +71,7 @@ export function Sidebar({
 
   return (
     <aside
-      className={`fixed inset-y-14 left-0 z-[900] flex w-[340px] max-w-[90vw] flex-col border-r border-slate-800/90 bg-slate-950/95 backdrop-blur-xl transition-transform duration-200 lg:static lg:inset-auto lg:w-[370px] lg:translate-x-0 ${
+      className={`fixed bottom-0 left-0 top-14 z-30 flex w-[340px] max-w-[90vw] flex-col border-r border-slate-800/90 bg-slate-950/95 backdrop-blur-xl transition-transform duration-200 lg:static lg:inset-auto lg:z-10 lg:w-[370px] lg:translate-x-0 ${
         open ? 'translate-x-0 shadow-2xl shadow-black/70' : '-translate-x-full'
       }`}
     >
