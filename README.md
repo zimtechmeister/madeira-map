@@ -6,10 +6,10 @@ An interactive hiking map and trail planner for Madeira, built to self-host clea
 
 ## Features
 
-- **Interactive Map of Madeira**: All **39 official IFCN classified PR trails** (`PR 1` – `PR 28`) plus **3 iconic classics** (Vereda do Larano / Boca do Risco, Levada Nova & Moinho, Pico Grande), with 4 switchable map layers (Topographic, Satellite, Streets, Dark).
+- **Interactive Map of Madeira**: All **39 official IFCN classified PR trails** (`PR 1` – `PR 28`) plus **18 curated iconic classics & hidden gems** (Vereda do Larano / Boca do Risco, Caldeirão do Inferno, Achadas da Cruz, Penha d'Águia, Levada da Ribeira da Janela, Eira do Serrado, Chão da Ribeira, Ponta do Pargo & Garganta Funda, Levada Nova & Moinho, Lido Promenade, and more — **57 hikes total**), with 4 switchable map layers (Topographic, Satellite, Streets, Dark).
 - **Live Official Trail Status (IFCN)**: Automatically scrapes and caches official **Open / Restricted / Closed** statuses and trail advisories directly from [IFCN Madeira](https://ifcn.madeira.gov.pt/atividades-de-natureza/percursos-pedestres-recomendados/percursos-pedestres-recomendados.html), with one-click manual refresh and direct links to the €3 Simplifica trail fee portal.
 - **Car & Bus Travel Times from Any Predefined Spot**:
-  - Set a server-wide default starting spot via NixOS config (or env vars), pick from 10 Madeira town presets, enter custom coordinates, or **click anywhere on the map** to drop your home base pin.
+  - Defaults to **Pestana Miramar (Funchal)** (`32.6417, -16.9249`), configurable server-wide via NixOS config (or env vars), or switchable in-app across 11 Madeira presets, custom coordinates, or by **clicking anywhere on the map** to drop your home base pin.
   - **By Car**: Real road-network driving durations, distances, and live map route polylines via OSRM, plus parking & shuttle notes.
   - **By Bus**: Realistic Madeira public transit estimates (SIGA / Horários do Funchal / Rodoeste lines, shuttle details, walk times, and transfer guidance), plus direct Google Maps Car & Transit links.
 - **Spectacularity & Difficulty Rankings**:

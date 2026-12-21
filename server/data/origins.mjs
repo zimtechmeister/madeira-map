@@ -1,5 +1,15 @@
 export const PRESET_ORIGINS = [
   {
+    id: 'pestana-miramar',
+    name: 'Pestana Miramar (Funchal)',
+    shortName: 'Pestana Miramar',
+    lat: 32.6417,
+    lon: -16.9249,
+    corridor: 'funchal',
+    busHubOffsetMin: 10,
+    description: 'Estrada Monumental, São Martinho — default home base in Funchal',
+  },
+  {
     id: 'funchal-center',
     name: 'Funchal Center (Av. do Mar)',
     shortName: 'Funchal Center',

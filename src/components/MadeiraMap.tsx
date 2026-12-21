@@ -231,6 +231,7 @@ export function MadeiraMap({
       }
 
       // Marker Pill
+      const isClassic = !hike.prCode;
       const pinText = hike.prCode ? `PR ${hike.prCode}` : '★';
       const isTop = hike.spectacularity >= 9.1;
       const classes = [
@@ -244,10 +245,10 @@ export function MadeiraMap({
       const icon = L.divIcon({
         className: 'trail-pin-container',
         html: `<div class="${classes}" style="background:${statusMeta.markerBg};border-color:${
-          isSelected ? '#ffffff' : statusMeta.markerBorder
-        };">${pinText}</div>`,
-        iconSize: [52, 24],
-        iconAnchor: [26, 12],
+          isSelected ? '#ffffff' : isClassic ? '#fde68a' : statusMeta.markerBorder
+        };${isClassic ? 'padding:3px 7px;' : ''}">${pinText}</div>`,
+        iconSize: isClassic ? [26, 24] : [52, 24],
+        iconAnchor: isClassic ? [13, 12] : [26, 12],
       });
 
       const marker = L.marker(hike.start, {

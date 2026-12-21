@@ -15,16 +15,16 @@ import type {
 } from './types';
 import { comparePrCodes } from './utils/format';
 
-const ORIGIN_STORAGE_KEY = 'madeira-trails:origin:v1';
+const ORIGIN_STORAGE_KEY = 'madeira-trails:origin:v2';
 
 const FALLBACK_ORIGIN: Origin = {
-  id: 'funchal-center',
-  name: 'Funchal Center (Av. do Mar)',
-  shortName: 'Funchal Center',
-  lat: 32.6468,
-  lon: -16.9083,
+  id: 'pestana-miramar',
+  name: 'Pestana Miramar (Funchal)',
+  shortName: 'Pestana Miramar',
+  lat: 32.6417,
+  lon: -16.9249,
   corridor: 'funchal',
-  busHubOffsetMin: 0,
+  busHubOffsetMin: 10,
 };
 
 export function App() {
