@@ -2,6 +2,7 @@ import {
   Bus,
   Car,
   Mountain,
+  Navigation,
   Search,
   Sparkles,
   X,
@@ -12,10 +13,12 @@ import type {
   FilterState,
   Hike,
   HikeTravelTime,
+  Origin,
   SortOption,
   TrailType,
 } from '../types';
 import {
+  buildGoogleMapsUrl,
   formatMinutes,
   getDifficultyMeta,
   getStatusMeta,
@@ -24,6 +27,7 @@ import {
 interface SidebarProps {
   hikes: Hike[];
   totalCount: number;
+  origin: Origin;
   travelTimes: Record<string, HikeTravelTime>;
   loadingTimes: boolean;
   selectedHikeId: string | null;
@@ -49,6 +53,7 @@ const TYPE_OPTIONS: { value: 'all' | TrailType; label: string }[] = [
 export function Sidebar({
   hikes,
   totalCount,
+  origin,
   travelTimes,
   loadingTimes,
   selectedHikeId,
@@ -235,14 +240,27 @@ export function Sidebar({
             const diffMeta = getDifficultyMeta(hike.difficultyTier);
             const travel = travelTimes[hike.id];
 
+            const mapsUrl = buildGoogleMapsUrl(
+              origin,
+              hike.start,
+              travel?.bus.mode === 'walk' ? 'walking' : 'driving'
+            );
+
             return (
-              <button
+              <div
                 key={hike.id}
-                type="button"
+                role="button"
+                tabIndex={0}
                 onClick={() => onSelectHike(hike)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectHike(hike);
+                  }
+                }}
                 onMouseEnter={() => onHoverHike(hike.id)}
                 onMouseLeave={() => onHoverHike(null)}
-                className={`group w-full rounded-2xl border p-3 text-left transition-all ${
+                className={`group w-full cursor-pointer rounded-2xl border p-3 text-left transition-all ${
                   isSelected
                     ? 'border-emerald-500/70 bg-emerald-950/35 shadow-lg shadow-emerald-950/40 ring-1 ring-emerald-500/30'
                     : isHovered
@@ -290,7 +308,7 @@ export function Sidebar({
                   </p>
                 </div>
 
-                {/* Bottom Metrics: Difficulty, Distance, Car & Bus times */}
+                {/* Bottom Metrics: Difficulty, Distance, Car & Bus times + Directions */}
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                   <span
                     className={`rounded-md border px-1.5 py-0.5 font-semibold ${diffMeta.badgeClass}`}
@@ -324,8 +342,20 @@ export function Sidebar({
                       ? formatMinutes(travel.bus.durationMin)
                       : 'No bus'}
                   </span>
+
+                  <a
+                    href={mapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    title={`Open Google Maps directions from ${origin.name} to ${hike.startName}`}
+                    className="ml-auto inline-flex items-center gap-1 rounded-md border border-sky-500/35 bg-sky-500/10 px-1.5 py-0.5 font-semibold text-sky-300 transition-colors hover:border-sky-400/60 hover:bg-sky-500/20 hover:text-sky-100"
+                  >
+                    <Navigation className="h-3 w-3" />
+                    Maps
+                  </a>
                 </div>
-              </button>
+              </div>
             );
           })
         )}

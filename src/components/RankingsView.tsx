@@ -5,6 +5,7 @@ import {
   Flame,
   MapPin,
   Mountain,
+  Navigation,
   Search,
   Sparkles,
   Trophy,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { Hike, HikeTravelTime, Origin, SortOption } from '../types';
 import {
+  buildGoogleMapsUrl,
   comparePrCodes,
   formatMinutes,
   getDifficultyMeta,
@@ -428,17 +430,34 @@ export function RankingsView({
                     </td>
 
                     <td className="px-3 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenOnMap(hike);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition-colors hover:border-emerald-500/50 hover:bg-emerald-500/15 hover:text-emerald-300"
-                      >
-                        <MapPin className="h-3 w-3" />
-                        Inspect
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <a
+                          href={buildGoogleMapsUrl(
+                            origin,
+                            hike.start,
+                            travel?.bus.mode === 'walk' ? 'walking' : 'driving'
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          title={`Open Google Maps directions from ${origin.name} to ${hike.startName}`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-300 transition-colors hover:border-sky-400/60 hover:bg-sky-500/20 hover:text-sky-100"
+                        >
+                          <Navigation className="h-3 w-3" />
+                          Directions
+                        </a>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenOnMap(hike);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition-colors hover:border-emerald-500/50 hover:bg-emerald-500/15 hover:text-emerald-300"
+                        >
+                          <MapPin className="h-3 w-3" />
+                          Inspect
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );

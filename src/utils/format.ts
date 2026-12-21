@@ -21,10 +21,12 @@ export function formatSyncTime(iso: string | null): string {
   return `${diffHr}h ago`;
 }
 
+export type GoogleMapsTravelMode = 'driving' | 'transit' | 'walking';
+
 export function buildGoogleMapsUrl(
   origin: Origin,
   dest: [number, number],
-  mode: 'driving' | 'transit'
+  mode: GoogleMapsTravelMode = 'driving'
 ): string {
   const params = new URLSearchParams({
     api: '1',
@@ -33,6 +35,15 @@ export function buildGoogleMapsUrl(
     travelmode: mode,
   });
   return `https://www.google.com/maps/dir/?${params.toString()}`;
+}
+
+export function openGoogleMapsDirections(
+  origin: Origin,
+  dest: [number, number],
+  mode: GoogleMapsTravelMode = 'driving'
+): void {
+  const url = buildGoogleMapsUrl(origin, dest, mode);
+  window.open(url, '_blank', 'noopener,noreferrer');
 }
 
 export function getStatusMeta(status: TrailStatus): {

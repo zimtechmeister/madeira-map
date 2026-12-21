@@ -318,6 +318,7 @@ export function App() {
           <Sidebar
             hikes={filteredHikes}
             totalCount={hikes.length}
+            origin={origin}
             travelTimes={travelTimes}
             loadingTimes={loadingTimes}
             selectedHikeId={selectedHikeId}

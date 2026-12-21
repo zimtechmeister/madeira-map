@@ -84,6 +84,8 @@ export function HikeDetailDrawer({
 
   const carMapsUrl = buildGoogleMapsUrl(origin, hike.start, 'driving');
   const transitMapsUrl = buildGoogleMapsUrl(origin, hike.start, 'transit');
+  const walkMapsUrl = buildGoogleMapsUrl(origin, hike.start, 'walking');
+  const isWalkable = bus?.mode === 'walk' || (carDistance !== undefined && carDistance <= 3.5);
 
   return (
     <aside className="fixed inset-x-0 bottom-0 top-14 z-40 flex flex-col border-l border-slate-800/90 bg-slate-950/96 shadow-2xl shadow-black/80 backdrop-blur-2xl sm:inset-x-auto sm:right-0 sm:w-[440px] lg:w-[460px]">
@@ -123,6 +125,50 @@ export function HikeDetailDrawer({
         <p className="mt-0.5 text-xs text-slate-400">
           {hike.subtitle} · <span className="text-slate-300">{hike.region}</span>
         </p>
+
+        {/* Quick Google Maps Directions Bar */}
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <a
+            href={carMapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-sky-400/45 bg-sky-500/20 px-3 py-2 text-xs font-bold text-sky-100 shadow-sm transition-colors hover:border-sky-400/70 hover:bg-sky-500/30"
+            title={`Open driving directions in Google Maps from ${origin.name} to ${hike.startName}`}
+          >
+            <Navigation className="h-3.5 w-3.5 text-sky-300" />
+            <span>Directions in Google Maps</span>
+            {carDuration !== undefined && (
+              <span className="font-mono-num text-[11px] font-semibold text-sky-300">
+                ({formatMinutes(carDuration)})
+              </span>
+            )}
+            <ExternalLink className="h-3 w-3 text-sky-300" />
+          </a>
+
+          {isWalkable && (
+            <a
+              href={walkMapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-2 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/25"
+              title={`Open walking directions in Google Maps from ${origin.name} to ${hike.startName}`}
+            >
+              <Footprints className="h-3.5 w-3.5" />
+              <span>Walk</span>
+            </a>
+          )}
+
+          <a
+            href={transitMapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-teal-500/35 bg-teal-500/15 px-2.5 py-2 text-xs font-semibold text-teal-200 transition-colors hover:bg-teal-500/25"
+            title={`Open public transit directions in Google Maps from ${origin.name} to ${hike.startName}`}
+          >
+            <Bus className="h-3.5 w-3.5" />
+            <span>Transit</span>
+          </a>
+        </div>
 
         {/* Official Status Notice Banner */}
         {(hike.status === 'closed' || hike.status === 'restricted' || hike.statusNotice) && (
@@ -390,12 +436,12 @@ export function HikeDetailDrawer({
               </div>
 
               <a
-                href={transitMapsUrl}
+                href={bus?.mode === 'walk' ? walkMapsUrl : transitMapsUrl}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="mt-3 inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-500/35 bg-teal-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-teal-300 transition-colors hover:bg-teal-500/20"
               >
-                Transit in Google Maps
+                {bus?.mode === 'walk' ? 'Walk in Google Maps' : 'Transit in Google Maps'}
                 <ExternalLink className="h-3 w-3" />
               </a>
             </div>
