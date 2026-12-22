@@ -135,15 +135,37 @@
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
 }
 
-.trail-pin:hover {
+.trail-pin:hover,
+.trail-pin-hovered {
   transform: scale(1.14) translateY(-2px);
   z-index: 900 !important;
+  opacity: 1 !important;
+}
+
+.trail-pin-dimmed {
+  opacity: 0.58;
 }
 
 .trail-pin-selected {
   transform: scale(1.22) translateY(-3px);
   border-color: #ffffff !important;
+  opacity: 1 !important;
   box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.45), 0 8px 22px rgba(0, 0, 0, 0.65);
+}
+
+.trail-end-badge {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  color: #ffffff;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
 }
 
 .trail-pin-top::after {

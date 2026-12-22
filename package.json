@@ -9,7 +9,8 @@
     "dev:client": "vite",
     "build": "vite build",
     "start": "node server/index.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "update-trails": "node scripts/fetch-trail-geometries.mjs"
   },
   "dependencies": {
     "leaflet": "^1.9.4",

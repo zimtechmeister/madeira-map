@@ -25,6 +25,18 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STATIC_DIR = process.env.STATIC_DIR || path.resolve(__dirname, '../dist');
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 3000);
+const TRAIL_GEOMETRIES_FILE = path.resolve(__dirname, './data/trailGeometries.json');
+
+let trailGeometries = {};
+try {
+  const rawGeoms = await fs.readFile(TRAIL_GEOMETRIES_FILE, 'utf8');
+  trailGeometries = JSON.parse(rawGeoms);
+} catch (err) {
+  console.warn(
+    `Could not load ${TRAIL_GEOMETRIES_FILE}, falling back to coarse waypoints:`,
+    err instanceof Error ? err.message : err
+  );
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -81,6 +93,22 @@ async function buildHikesPayload({ forceRefresh = false } = {}) {
 
   const hikes = MADEIRA_HIKES.map((hike) => {
     const live = hike.prCode ? ifcn.statuses.get(hike.prCode) : null;
+    const geom = trailGeometries[hike.id];
+    const trailSegments =
+      Array.isArray(geom?.segments) && geom.segments.length > 0
+        ? geom.segments
+        : hike.waypoints.length >= 2
+        ? [hike.waypoints]
+        : [];
+    const trailStart =
+      Array.isArray(geom?.start) && geom.start.length === 2 ? geom.start : hike.start;
+    const trailEnd =
+      Array.isArray(geom?.end) && geom.end.length === 2 ? geom.end : hike.end;
+    const isLoop = Boolean(geom?.isLoop);
+    const trailGeometrySource =
+      Array.isArray(geom?.segments) && geom.segments.length > 0
+        ? geom.source || 'osm-relation'
+        : 'waypoints';
 
     const status =
       live && live.status !== 'unknown' ? live.status : hike.fallbackStatus;
@@ -97,6 +125,11 @@ async function buildHikesPayload({ forceRefresh = false } = {}) {
 
     return {
       ...hike,
+      trailSegments,
+      trailStart,
+      trailEnd,
+      isLoop,
+      trailGeometrySource,
       status,
       statusNotice,
       statusNoticeOriginal,

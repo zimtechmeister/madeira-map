@@ -89,6 +89,48 @@ interface MadeiraMapProps {
   onCancelPickingOrigin: () => void;
 }
 
+function getHikeSegments(hike: Hike): [number, number][][] {
+  if (hike.trailSegments && hike.trailSegments.length > 0) {
+    return hike.trailSegments;
+  }
+  return hike.waypoints.length >= 2 ? [hike.waypoints] : [];
+}
+
+function getTrailStart(hike: Hike): [number, number] {
+  return hike.trailStart ?? hike.start;
+}
+
+function getTrailEnd(hike: Hike): [number, number] {
+  return hike.trailEnd ?? hike.end;
+}
+
+function approxMeters(a: [number, number], b: [number, number]): number {
+  const dLat = (b[0] - a[0]) * 111_320;
+  const dLon = (b[1] - a[1]) * 111_320 * Math.cos((a[0] * Math.PI) / 180);
+  return Math.hypot(dLat, dLon);
+}
+
+function getTrailColors(status: Hike['status'], isDarkBase: boolean) {
+  if (isDarkBase) {
+    switch (status) {
+      case 'open':
+        return { base: '#10b981', selected: '#34d399', glow: '#10b981' };
+      case 'restricted':
+        return { base: '#f59e0b', selected: '#fbbf24', glow: '#f59e0b' };
+      case 'closed':
+        return { base: '#f43f5e', selected: '#fb7185', glow: '#f43f5e' };
+    }
+  }
+  switch (status) {
+    case 'open':
+      return { base: '#059669', selected: '#059669', glow: '#10b981' };
+    case 'restricted':
+      return { base: '#d97706', selected: '#d97706', glow: '#f59e0b' };
+    case 'closed':
+      return { base: '#e11d48', selected: '#e11d48', glow: '#f43f5e' };
+  }
+}
+
 export function MadeiraMap({
   hikes,
   origin,
@@ -110,11 +152,14 @@ export function MadeiraMap({
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const trailsLayerRef = useRef<L.LayerGroup | null>(null);
+  const hoverTrailLayerRef = useRef<L.LayerGroup | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
+  const markerByIdRef = useRef<Map<string, { marker: L.Marker; baseZ: number }>>(new Map());
   const routeLayerRef = useRef<L.LayerGroup | null>(null);
   const homeMarkerRef = useRef<L.Marker | null>(null);
 
   const [baseLayer, setBaseLayer] = useState<BaseLayerKey>('topo');
+  const [zoom, setZoom] = useState<number>(MADEIRA_DEFAULT_ZOOM);
   const baseLayers = getBaseLayers(cartoEnabled);
   const availableLayerKeys = (Object.keys(baseLayers) as BaseLayerKey[]).filter(
     (key) => !baseLayers[key].requiresCarto || cartoEnabled
@@ -149,6 +194,7 @@ export function MadeiraMap({
     }).addTo(map);
 
     trailsLayerRef.current = L.layerGroup().addTo(map);
+    hoverTrailLayerRef.current = L.layerGroup().addTo(map);
     routeLayerRef.current = L.layerGroup().addTo(map);
     markersLayerRef.current = L.layerGroup().addTo(map);
 
@@ -156,6 +202,10 @@ export function MadeiraMap({
       if (pickingRef.current) {
         pickCbRef.current(e.latlng.lat, e.latlng.lng);
       }
+    });
+
+    map.on('zoomend', () => {
+      setZoom(map.getZoom());
     });
 
     mapRef.current = map;
@@ -219,14 +269,14 @@ export function MadeiraMap({
     }).addTo(map);
 
     marker.bindTooltip(
-      `<div class="text-xs font-semibold text-sky-300">Starting Spot</div><div class="text-xs text-white">${origin.name}</div>`,
+      `<div class="text-xs font-semibold text-sky-300">Starting Spot</div><div class="text-xs text-white">${escapeHtml(origin.name)}</div>`,
       { direction: 'top', offset: [0, -14], className: 'madeira-tooltip' }
     );
 
     homeMarkerRef.current = marker;
   }, [origin]);
 
-  // Render Hike Polylines & Markers
+  // Render Hike Polylines & Markers (independent of hover state to prevent flicker)
   useEffect(() => {
     const trailsGroup = trailsLayerRef.current;
     const markersGroup = markersLayerRef.current;
@@ -234,44 +284,136 @@ export function MadeiraMap({
 
     trailsGroup.clearLayers();
     markersGroup.clearLayers();
+    markerByIdRef.current.clear();
 
-    for (const hike of hikes) {
+    const activeBaseKey: BaseLayerKey =
+      baseLayer === 'dark' && !cartoEnabled ? 'topo' : baseLayer;
+    const isDarkBase = activeBaseKey === 'satellite' || activeBaseKey === 'dark';
+    const hasSelection = selectedHike !== null;
+
+    // Zoom-responsive stroke weights
+    const baseWeight = zoom >= 14 ? 3.6 : zoom >= 13 ? 3.1 : zoom >= 12 ? 2.6 : 2.2;
+    const selectedWeight = baseWeight + 2.2;
+    const casingColor = isDarkBase ? '#090d16' : '#ffffff';
+
+    // Strict paint order: unselected first -> selected on top
+    const orderedHikes = [...hikes].sort((a, b) => {
+      const rank = (h: Hike) => (selectedHike?.id === h.id ? 1 : 0);
+      return rank(a) - rank(b);
+    });
+
+    for (const hike of orderedHikes) {
       const isSelected = selectedHike?.id === hike.id;
-      const isHovered = hoveredHikeId === hike.id;
       const statusMeta = getStatusMeta(hike.status);
+      const colors = getTrailColors(hike.status, isDarkBase);
+      const segments = getHikeSegments(hike);
+      const startCoord = getTrailStart(hike);
+      const endCoord = getTrailEnd(hike);
 
-      // Trail polyline
-      if (hike.waypoints.length >= 2) {
-        const line = L.polyline(hike.waypoints, {
-          color: isSelected
-            ? '#34d399'
-            : isHovered
-            ? '#fbbf24'
-            : statusMeta.markerBg,
-          weight: isSelected ? 5 : isHovered ? 4 : 2.5,
-          opacity: isSelected ? 0.98 : isHovered ? 0.9 : 0.48,
-          dashArray: hike.status === 'closed' && !isSelected ? '5, 6' : undefined,
+      if (segments.length > 0) {
+        const isClosed = hike.status === 'closed';
+        const dashArray = isClosed
+          ? isSelected
+            ? '8, 7'
+            : '5, 6'
+          : undefined;
+
+        if (isSelected) {
+          // 1. Soft outer glow
+          L.polyline(segments, {
+            color: colors.glow,
+            weight: selectedWeight + 10,
+            opacity: isDarkBase ? 0.32 : 0.24,
+            lineCap: 'round',
+            lineJoin: 'round',
+            interactive: false,
+          }).addTo(trailsGroup);
+
+          // 2. Crisp contrasting casing
+          L.polyline(segments, {
+            color: casingColor,
+            weight: selectedWeight + 4,
+            opacity: 0.96,
+            lineCap: 'round',
+            lineJoin: 'round',
+            interactive: false,
+          }).addTo(trailsGroup);
+
+          // 3. Vivid inner trail line
+          L.polyline(segments, {
+            color: colors.selected,
+            weight: selectedWeight,
+            opacity: 1,
+            dashArray,
+            lineCap: 'round',
+            lineJoin: 'round',
+            interactive: false,
+          }).addTo(trailsGroup);
+        } else {
+          // Unselected trail (dimmed cleanly when another hike is selected)
+          const casingOpacity = hasSelection ? 0.32 : isDarkBase ? 0.72 : 0.84;
+          const coreOpacity = hasSelection ? 0.34 : isDarkBase ? 0.85 : 0.88;
+
+          L.polyline(segments, {
+            color: casingColor,
+            weight: baseWeight + 2.4,
+            opacity: casingOpacity,
+            lineCap: 'round',
+            lineJoin: 'round',
+            interactive: false,
+          }).addTo(trailsGroup);
+
+          L.polyline(segments, {
+            color: colors.base,
+            weight: baseWeight,
+            opacity: coreOpacity,
+            dashArray,
+            lineCap: 'round',
+            lineJoin: 'round',
+            interactive: false,
+          }).addTo(trailsGroup);
+        }
+
+        // Wide invisible hit target for effortless clicking & hovering on paths
+        const hitLine = L.polyline(segments, {
+          color: colors.base,
+          weight: 16,
+          opacity: 0.001,
+          lineCap: 'round',
+          lineJoin: 'round',
+          interactive: true,
         });
-        line.on('click', (e) => {
+        hitLine.bindTooltip(
+          `<div class="space-y-0.5">
+            <div class="font-bold text-white">${escapeHtml(hike.codeLabel)} · ${escapeHtml(hike.name)}</div>
+            <div class="text-[11px] text-slate-300">${hike.totalDistanceKm} km · ${escapeHtml(hike.difficultyTier)} · ${escapeHtml(statusMeta.shortLabel)}</div>
+          </div>`,
+          { sticky: true, direction: 'top', offset: [0, -10], className: 'madeira-tooltip' }
+        );
+        hitLine.on('click', (e) => {
           if (pickingRef.current) return;
           L.DomEvent.stopPropagation(e);
           onSelectHike(hike);
         });
-        line.addTo(trailsGroup);
+        hitLine.on('mouseover', () => onHoverHike(hike.id));
+        hitLine.on('mouseout', () => onHoverHike(null));
+        hitLine.addTo(trailsGroup);
 
-        // Show endpoint dot for selected hike
-        if (isSelected) {
-          L.circleMarker(hike.end, {
-            radius: 6,
-            color: '#ffffff',
-            weight: 2,
-            fillColor: '#10b981',
-            fillOpacity: 1,
-          })
-            .bindTooltip(`Finish: ${hike.endName}`, {
-              direction: 'top',
-              className: 'madeira-tooltip',
-            })
+        // Endpoint Finish / Turnaround badge for selected non-loop hikes
+        if (isSelected && !hike.isLoop && approxMeters(startCoord, endCoord) > 120) {
+          const endLabel = hike.isOutAndBack ? 'Turnaround' : 'Finish';
+          const endGlyph = hike.isOutAndBack ? '↺' : 'F';
+          const endIcon = L.divIcon({
+            className: 'trail-end-container',
+            html: `<div class="trail-end-badge" style="background:${colors.selected}">${endGlyph}</div>`,
+            iconSize: [22, 22],
+            iconAnchor: [11, 11],
+          });
+          L.marker(endCoord, { icon: endIcon, zIndexOffset: 920 })
+            .bindTooltip(
+              `<div class="text-[11px] font-semibold text-emerald-300">${endLabel}</div><div class="text-xs text-white">${escapeHtml(hike.endName)}</div>`,
+              { direction: 'top', offset: [0, -12], className: 'madeira-tooltip' }
+            )
             .addTo(trailsGroup);
         }
       }
@@ -288,6 +430,7 @@ export function MadeiraMap({
       const classes = [
         'trail-pin',
         isSelected ? 'trail-pin-selected' : '',
+        hasSelection && !isSelected ? 'trail-pin-dimmed' : '',
         isTop && hike.prCode ? 'trail-pin-top' : '',
         isFavorited ? 'trail-pin-fav' : '',
       ]
@@ -307,9 +450,10 @@ export function MadeiraMap({
         iconAnchor: isClassic ? [13, 12] : [26, 12],
       });
 
-      const marker = L.marker(hike.start, {
+      const baseZ = isSelected ? 950 : isFavorited ? 500 : isTop ? 300 : 100;
+      const marker = L.marker(startCoord, {
         icon,
-        zIndexOffset: isSelected ? 950 : isHovered ? 850 : isFavorited ? 500 : isTop ? 300 : 100,
+        zIndexOffset: baseZ,
       });
 
       const travel = travelTimes[hike.id];
@@ -350,8 +494,74 @@ export function MadeiraMap({
       marker.on('mouseout', () => onHoverHike(null));
 
       marker.addTo(markersGroup);
+      markerByIdRef.current.set(hike.id, { marker, baseZ });
     }
-  }, [hikes, selectedHike, hoveredHikeId, travelTimes, members, favorites, onSelectHike, onHoverHike]);
+  }, [
+    hikes,
+    selectedHike,
+    travelTimes,
+    members,
+    favorites,
+    baseLayer,
+    cartoEnabled,
+    zoom,
+    onSelectHike,
+    onHoverHike,
+  ]);
+
+  // Lightweight hover highlight layer (zero teardown of other trails/markers/tooltips)
+  useEffect(() => {
+    const hoverGroup = hoverTrailLayerRef.current;
+    if (!hoverGroup) return;
+    hoverGroup.clearLayers();
+
+    // Update marker hover classes in-place
+    for (const [id, { marker, baseZ }] of markerByIdRef.current.entries()) {
+      const el = marker.getElement()?.querySelector('.trail-pin');
+      if (!el) continue;
+      if (id === hoveredHikeId && id !== selectedHike?.id) {
+        el.classList.add('trail-pin-hovered');
+        marker.setZIndexOffset(880);
+      } else {
+        el.classList.remove('trail-pin-hovered');
+        marker.setZIndexOffset(baseZ);
+      }
+    }
+
+    if (!hoveredHikeId || hoveredHikeId === selectedHike?.id) return;
+    const hike = hikes.find((h) => h.id === hoveredHikeId);
+    if (!hike) return;
+
+    const segments = getHikeSegments(hike);
+    if (segments.length === 0) return;
+
+    const activeBaseKey: BaseLayerKey =
+      baseLayer === 'dark' && !cartoEnabled ? 'topo' : baseLayer;
+    const isDarkBase = activeBaseKey === 'satellite' || activeBaseKey === 'dark';
+    const baseWeight = zoom >= 14 ? 3.6 : zoom >= 13 ? 3.1 : zoom >= 12 ? 2.6 : 2.2;
+    const hoveredWeight = baseWeight + 1.5;
+    const hoverCore = isDarkBase ? '#fde047' : '#f59e0b';
+    const dashArray = hike.status === 'closed' ? '6, 6' : undefined;
+
+    L.polyline(segments, {
+      color: '#0f172a',
+      weight: hoveredWeight + 3.6,
+      opacity: 0.9,
+      lineCap: 'round',
+      lineJoin: 'round',
+      interactive: false,
+    }).addTo(hoverGroup);
+
+    L.polyline(segments, {
+      color: hoverCore,
+      weight: hoveredWeight,
+      opacity: 0.98,
+      dashArray,
+      lineCap: 'round',
+      lineJoin: 'round',
+      interactive: false,
+    }).addTo(hoverGroup);
+  }, [hoveredHikeId, hikes, selectedHike, baseLayer, cartoEnabled, zoom]);
 
   // Render Driving Route from Home Base to Selected Hike
   useEffect(() => {
@@ -365,33 +575,64 @@ export function MadeiraMap({
       ([lon, lat]) => [lat, lon]
     );
 
-    // Outer glow
+    const isDarkBase = baseLayer === 'satellite' || baseLayer === 'dark';
+
+    // Contrasting outer casing
     L.polyline(latLngs, {
-      color: '#0284c7',
-      weight: 7,
-      opacity: 0.28,
+      color: isDarkBase ? '#090d16' : '#ffffff',
+      weight: 6.5,
+      opacity: 0.7,
+      lineCap: 'round',
+      lineJoin: 'round',
+      interactive: false,
     }).addTo(group);
 
-    // Dashed crisp route line
+    // Dashed crisp driving route line
     L.polyline(latLngs, {
-      color: '#38bdf8',
+      color: isDarkBase ? '#38bdf8' : '#0284c7',
       weight: 3.5,
       opacity: 0.92,
       dashArray: '8, 7',
+      lineCap: 'round',
+      lineJoin: 'round',
+      interactive: false,
     }).addTo(group);
-  }, [selectedHike, drivingRoute, showDrivingRoute]);
+  }, [selectedHike, drivingRoute, showDrivingRoute, baseLayer]);
 
-  // Smoothly pan to selected hike
+  // Smoothly frame the selected hike, accounting for the open detail drawer
+  const selectedHikeId = selectedHike?.id ?? null;
+  const selectedHikeRef = useRef<Hike | null>(selectedHike);
+  selectedHikeRef.current = selectedHike;
+
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !selectedHike) return;
+    const hike = selectedHikeRef.current;
+    if (!map || !hike || !selectedHikeId) return;
 
-    const bounds = L.latLngBounds([selectedHike.start, ...selectedHike.waypoints]);
-    const currentZoom = map.getZoom();
-    map.flyTo(bounds.getCenter(), Math.max(currentZoom, 12.5), {
+    const segments = getHikeSegments(hike);
+    const allPts: [number, number][] = [
+      getTrailStart(hike),
+      getTrailEnd(hike),
+      ...segments.flat(),
+    ];
+    const bounds = L.latLngBounds(allPts);
+
+    const mapWidth = map.getSize().x;
+    const drawerWidth =
+      typeof window !== 'undefined' && window.innerWidth >= 1024
+        ? 460
+        : typeof window !== 'undefined' && window.innerWidth >= 640
+        ? 440
+        : 0;
+    const rightPad = Math.min(drawerWidth, Math.floor(mapWidth * 0.45));
+
+    map.flyToBounds(bounds, {
+      paddingTopLeft: [48, 60],
+      paddingBottomRight: [rightPad + 48, 60],
+      maxZoom: 15,
       duration: 0.75,
     });
-  }, [selectedHike]);
+  }, [selectedHikeId]);
 
   function resetIslandView() {
     mapRef.current?.flyTo(MADEIRA_CENTER, MADEIRA_DEFAULT_ZOOM, {

@@ -34,6 +34,11 @@ export interface Hike {
   start: [number, number];
   end: [number, number];
   waypoints: [number, number][];
+  trailSegments?: [number, number][][];
+  trailStart?: [number, number];
+  trailEnd?: [number, number];
+  isLoop?: boolean;
+  trailGeometrySource?: 'osm-relation' | 'osm-foot-route' | 'waypoints';
   distanceKm: number;
   isOutAndBack: boolean;
   totalDistanceKm: number;
