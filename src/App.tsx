@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HeaderBar } from './components/HeaderBar';
 import { Sidebar } from './components/Sidebar';
 import { MadeiraMap } from './components/MadeiraMap';
@@ -18,6 +18,7 @@ import type {
   TransportMode,
 } from './types';
 import { comparePrCodes } from './utils/format';
+import { detectCurrentMadeiraOrigin } from './utils/geolocation';
 
 const ORIGIN_STORAGE_KEY = 'madeira-trails:origin:v2';
 const TRANSPORT_STORAGE_KEY = 'madeira-trails:transport-mode:v1';
@@ -64,6 +65,14 @@ export function App() {
   const [viewMode, setViewMode] = useState<'map' | 'rankings'>('map');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pickingOrigin, setPickingOrigin] = useState(false);
+  const [locatingOrigin, setLocatingOrigin] = useState(false);
+  const [locationError, setLocationError] = useState<{
+    message: string;
+    source: 'header' | 'map';
+  } | null>(null);
+  const [focusOriginToken, setFocusOriginToken] = useState(0);
+  const locatingRef = useRef(false);
+  const locateSeqRef = useRef(0);
 
   const [selectedHikeId, setSelectedHikeId] = useState<string | null>(null);
   const [selectedContinuationId, setSelectedContinuationId] = useState<string | null>(
@@ -351,15 +360,26 @@ export function App() {
     return planLogistics;
   }, [planLogistics, selectedHike, selectedContinuationId]);
 
-  const handleSelectOrigin = useCallback((next: Origin) => {
+  const applyOrigin = useCallback((next: Origin) => {
     setOrigin(next);
     setPickingOrigin(false);
+    setLocationError(null);
     try {
       localStorage.setItem(ORIGIN_STORAGE_KEY, JSON.stringify(next));
     } catch {
       // ignore storage quota errors
     }
   }, []);
+
+  const handleSelectOrigin = useCallback(
+    (next: Origin) => {
+      locateSeqRef.current += 1;
+      locatingRef.current = false;
+      setLocatingOrigin(false);
+      applyOrigin(next);
+    },
+    [applyOrigin]
+  );
 
   const handlePickOriginCoords = useCallback(
     (lat: number, lon: number) => {
@@ -374,6 +394,46 @@ export function App() {
     },
     [handleSelectOrigin]
   );
+
+  const handleUseCurrentLocation = useCallback(
+    async (source: 'header' | 'map'): Promise<boolean> => {
+      if (locatingRef.current) return false;
+      const seq = ++locateSeqRef.current;
+      locatingRef.current = true;
+      setLocatingOrigin(true);
+      setLocationError(null);
+      setPickingOrigin(false);
+
+      try {
+        const detected = await detectCurrentMadeiraOrigin();
+        if (locateSeqRef.current !== seq) return false;
+        applyOrigin(detected);
+        setFocusOriginToken((n) => n + 1);
+        return true;
+      } catch (err) {
+        if (locateSeqRef.current === seq) {
+          setLocationError({
+            message:
+              err instanceof Error
+                ? err.message
+                : 'Could not determine your current location.',
+            source,
+          });
+        }
+        return false;
+      } finally {
+        if (locateSeqRef.current === seq) {
+          locatingRef.current = false;
+          setLocatingOrigin(false);
+        }
+      }
+    },
+    [applyOrigin]
+  );
+
+  const handleDismissLocationError = useCallback(() => {
+    setLocationError(null);
+  }, []);
 
   const handleRefreshStatus = useCallback(async () => {
     setRefreshingStatus(true);
@@ -576,7 +636,14 @@ export function App() {
         presets={presets}
         onSelectOrigin={handleSelectOrigin}
         pickingOrigin={pickingOrigin}
-        onTogglePickingOrigin={() => setPickingOrigin((v) => !v)}
+        onTogglePickingOrigin={() => {
+          setLocationError(null);
+          setPickingOrigin((v) => !v);
+        }}
+        locatingOrigin={locatingOrigin}
+        locationError={locationError?.source === 'header' ? locationError.message : null}
+        onUseCurrentLocation={() => handleUseCurrentLocation('header')}
+        onDismissLocationError={handleDismissLocationError}
         transportMode={transportMode}
         onChangeTransportMode={handleChangeTransportMode}
         meta={meta}
@@ -649,6 +716,7 @@ export function App() {
             hikes={filteredHikes}
             allHikes={hikes}
             origin={origin}
+            focusOriginToken={focusOriginToken}
             cartoEnabled={cartoEnabled}
             travelTimes={travelTimes}
             selectedHike={selectedHike}
@@ -658,12 +726,18 @@ export function App() {
             transportMode={transportMode}
             showDrivingRoute={showDrivingRoute}
             pickingOrigin={pickingOrigin}
+            locatingOrigin={locatingOrigin}
+            locationError={locationError?.source === 'map' ? locationError.message : null}
             members={members}
             favorites={favorites}
             onSelectHike={handleSelectHike}
             onHoverHike={setHoveredHikeId}
             onPickOriginCoords={handlePickOriginCoords}
             onCancelPickingOrigin={() => setPickingOrigin(false)}
+            onUseCurrentLocation={() => {
+              void handleUseCurrentLocation('map');
+            }}
+            onDismissLocationError={handleDismissLocationError}
           />
 
           <HikeDetailDrawer

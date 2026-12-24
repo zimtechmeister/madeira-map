@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Bus,
   Car,
   Compass,
   Crosshair,
   Heart,
+  Loader2,
+  LocateFixed,
   Map as MapIcon,
   MapPin,
   RefreshCw,
@@ -17,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { FamilyMember, HikesMeta, Origin, TransportMode } from '../types';
 import { formatSyncTime, getMemberInitials } from '../utils/format';
+import { isWithinMadeira } from '../utils/geolocation';
 
 interface HeaderBarProps {
   origin: Origin;
@@ -24,6 +28,10 @@ interface HeaderBarProps {
   onSelectOrigin: (origin: Origin) => void;
   pickingOrigin: boolean;
   onTogglePickingOrigin: () => void;
+  locatingOrigin: boolean;
+  locationError: string | null;
+  onUseCurrentLocation: () => Promise<boolean>;
+  onDismissLocationError: () => void;
   transportMode: TransportMode;
   onChangeTransportMode: (mode: TransportMode) => void;
   meta: HikesMeta | null;
@@ -44,6 +52,10 @@ export function HeaderBar({
   onSelectOrigin,
   pickingOrigin,
   onTogglePickingOrigin,
+  locatingOrigin,
+  locationError,
+  onUseCurrentLocation,
+  onDismissLocationError,
   transportMode,
   onChangeTransportMode,
   meta,
@@ -63,6 +75,8 @@ export function HeaderBar({
   const [customLon, setCustomLon] = useState(origin.lon.toFixed(4));
   const popoverRef = useRef<HTMLDivElement>(null);
 
+  const isCurrentLocation = origin.id === 'current-location';
+
   useEffect(() => {
     setCustomLat(origin.lat.toFixed(4));
     setCustomLon(origin.lon.toFixed(4));
@@ -72,20 +86,20 @@ export function HeaderBar({
     function handleOutside(e: MouseEvent) {
       if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
         setPopoverOpen(false);
+        onDismissLocationError();
       }
     }
     if (popoverOpen) {
       document.addEventListener('mousedown', handleOutside);
     }
     return () => document.removeEventListener('mousedown', handleOutside);
-  }, [popoverOpen]);
+  }, [popoverOpen, onDismissLocationError]);
 
   function handleCustomSubmit(e: React.FormEvent) {
     e.preventDefault();
     const lat = Number(customLat);
     const lon = Number(customLon);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
-    if (lat < 32.5 || lat > 33.0 || lon < -17.4 || lon > -16.5) return;
+    if (!isWithinMadeira(lat, lon)) return;
     const label = customName.trim() || `Custom (${lat.toFixed(3)}, ${lon.toFixed(3)})`;
     onSelectOrigin({
       id: 'custom',
@@ -137,7 +151,12 @@ export function HeaderBar({
         <div className="relative" ref={popoverRef}>
         <button
           type="button"
-          onClick={() => setPopoverOpen((v) => !v)}
+          onClick={() => {
+            setPopoverOpen((v) => {
+              if (v) onDismissLocationError();
+              return !v;
+            });
+          }}
           className={`group flex items-center gap-2 rounded-xl border px-3 py-1.5 text-left transition-all ${
             pickingOrigin
               ? 'border-sky-400 bg-sky-500/20 text-sky-200 ring-2 ring-sky-400/30'
@@ -145,7 +164,13 @@ export function HeaderBar({
           }`}
         >
           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-sky-500/20 text-sky-400">
-            <MapPin className="h-3.5 w-3.5" />
+            {locatingOrigin ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : isCurrentLocation ? (
+              <LocateFixed className="h-3.5 w-3.5" />
+            ) : (
+              <MapPin className="h-3.5 w-3.5" />
+            )}
           </span>
           <div className="leading-tight max-w-[140px] sm:max-w-[200px]">
             <div className="text-[10px] font-medium uppercase tracking-wider text-sky-400">
@@ -175,31 +200,84 @@ export function HeaderBar({
               </div>
               <button
                 type="button"
-                onClick={() => setPopoverOpen(false)}
+                onClick={() => {
+                  setPopoverOpen(false);
+                  onDismissLocationError();
+                }}
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setPopoverOpen(false);
-                if (viewMode !== 'map') onChangeViewMode('map');
-                onTogglePickingOrigin();
-              }}
-              className={`mb-3 flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
-                pickingOrigin
-                  ? 'border-sky-400 bg-sky-500/25 text-sky-100'
-                  : 'border-sky-500/40 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25'
-              }`}
-            >
-              <Crosshair className="h-3.5 w-3.5" />
-              {pickingOrigin
-                ? 'Cancel Map Pin Mode'
-                : 'Click Anywhere on Map to Set Your Spot'}
-            </button>
+            <div className="mb-3 space-y-2">
+              <button
+                type="button"
+                disabled={locatingOrigin}
+                onClick={async () => {
+                  const ok = await onUseCurrentLocation();
+                  if (ok) setPopoverOpen(false);
+                }}
+                className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-all disabled:cursor-wait disabled:opacity-75 ${
+                  isCurrentLocation
+                    ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/25'
+                    : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                }`}
+              >
+                {locatingOrigin ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <LocateFixed className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {locatingOrigin
+                    ? 'Getting Current Location…'
+                    : isCurrentLocation
+                    ? 'Refresh Current Location'
+                    : 'Use Current Location'}
+                </span>
+                {isCurrentLocation && !locatingOrigin && (
+                  <Check className="h-3.5 w-3.5 text-emerald-300" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPopoverOpen(false);
+                  if (viewMode !== 'map') onChangeViewMode('map');
+                  onTogglePickingOrigin();
+                }}
+                className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
+                  pickingOrigin
+                    ? 'border-sky-400 bg-sky-500/25 text-sky-100'
+                    : 'border-sky-500/40 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25'
+                }`}
+              >
+                <Crosshair className="h-3.5 w-3.5" />
+                {pickingOrigin
+                  ? 'Cancel Map Pin Mode'
+                  : 'Click Anywhere on Map to Set Your Spot'}
+              </button>
+
+              {locationError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-950/50 px-2.5 py-2 text-[11px] leading-snug text-rose-200"
+                >
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                  <span className="flex-1">{locationError}</span>
+                  <button
+                    type="button"
+                    onClick={onDismissLocationError}
+                    aria-label="Dismiss location error"
+                    className="shrink-0 rounded p-0.5 text-rose-300/80 hover:bg-rose-900/60 hover:text-rose-100"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              )}
+            </div>
 
             <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
               {presets.map((preset) => {

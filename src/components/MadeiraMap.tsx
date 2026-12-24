@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { Crosshair, Layers, LocateFixed, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Crosshair,
+  Layers,
+  Loader2,
+  LocateFixed,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import type {
   FamilyMember,
   FavoritesMap,
@@ -77,6 +85,7 @@ interface MadeiraMapProps {
   hikes: Hike[];
   allHikes: Hike[];
   origin: Origin;
+  focusOriginToken: number;
   cartoEnabled: boolean;
   travelTimes: Record<string, HikeTravelTime>;
   selectedHike: Hike | null;
@@ -86,12 +95,16 @@ interface MadeiraMapProps {
   transportMode: TransportMode;
   showDrivingRoute: boolean;
   pickingOrigin: boolean;
+  locatingOrigin: boolean;
+  locationError: string | null;
   members: FamilyMember[];
   favorites: FavoritesMap;
   onSelectHike: (hike: Hike) => void;
   onHoverHike: (id: string | null) => void;
   onPickOriginCoords: (lat: number, lon: number) => void;
   onCancelPickingOrigin: () => void;
+  onUseCurrentLocation: () => void;
+  onDismissLocationError: () => void;
 }
 
 function getHikeSegments(hike: Hike): [number, number][][] {
@@ -140,6 +153,7 @@ export function MadeiraMap({
   hikes,
   allHikes,
   origin,
+  focusOriginToken,
   cartoEnabled,
   travelTimes,
   selectedHike,
@@ -149,12 +163,16 @@ export function MadeiraMap({
   transportMode,
   showDrivingRoute,
   pickingOrigin,
+  locatingOrigin,
+  locationError,
   members,
   favorites,
   onSelectHike,
   onHoverHike,
   onPickOriginCoords,
   onCancelPickingOrigin,
+  onUseCurrentLocation,
+  onDismissLocationError,
 }: MadeiraMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -836,11 +854,27 @@ export function MadeiraMap({
     });
   }, [selectedHikeId, activeContinuationId]);
 
+  const originRef = useRef(origin);
+  originRef.current = origin;
+
+  useEffect(() => {
+    if (focusOriginToken === 0) return;
+    const map = mapRef.current;
+    if (!map || selectedHikeRef.current) return;
+    map.flyTo(
+      [originRef.current.lat, originRef.current.lon],
+      Math.max(map.getZoom(), 13),
+      { duration: 0.65 }
+    );
+  }, [focusOriginToken]);
+
   function resetIslandView() {
     mapRef.current?.flyTo(MADEIRA_CENTER, MADEIRA_DEFAULT_ZOOM, {
       duration: 0.65,
     });
   }
+
+  const isCurrentLocation = origin.id === 'current-location';
 
   return (
     <div className="relative z-0 isolate h-full w-full flex-1 overflow-hidden">
@@ -855,6 +889,25 @@ export function MadeiraMap({
             type="button"
             onClick={onCancelPickingOrigin}
             className="ml-1 rounded-lg bg-slate-800 p-1 text-slate-300 hover:bg-slate-700 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Geolocation Error Banner */}
+      {locationError && !pickingOrigin && (
+        <div
+          role="alert"
+          className="absolute left-1/2 top-3 z-20 flex max-w-[min(92vw,440px)] -translate-x-1/2 items-center gap-2.5 rounded-2xl border border-rose-500/50 bg-slate-950/95 px-3.5 py-2 text-xs font-medium text-rose-200 shadow-2xl shadow-black/70 backdrop-blur-xl"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+          <span>{locationError}</span>
+          <button
+            type="button"
+            onClick={onDismissLocationError}
+            aria-label="Dismiss location error"
+            className="ml-1 shrink-0 rounded-lg bg-slate-800 p-1 text-slate-300 hover:bg-slate-700 hover:text-white"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -885,14 +938,35 @@ export function MadeiraMap({
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={resetIslandView}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-950/88 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 shadow-xl backdrop-blur-xl transition-colors hover:border-emerald-500/50 hover:text-emerald-300"
-        >
-          <LocateFixed className="h-3.5 w-3.5" />
-          Reset Island View
-        </button>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onUseCurrentLocation}
+            disabled={locatingOrigin}
+            title="Set your starting spot to your current GPS location"
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold shadow-xl backdrop-blur-xl transition-colors disabled:cursor-wait disabled:opacity-75 ${
+              isCurrentLocation
+                ? 'border-sky-400/70 bg-sky-500/20 text-sky-200 hover:bg-sky-500/25'
+                : 'border-slate-700/80 bg-slate-950/88 text-slate-200 hover:border-sky-400/60 hover:text-sky-300'
+            }`}
+          >
+            {locatingOrigin ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <LocateFixed className="h-3.5 w-3.5" />
+            )}
+            {locatingOrigin ? 'Locating…' : 'Use Current Location'}
+          </button>
+
+          <button
+            type="button"
+            onClick={resetIslandView}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-950/88 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 shadow-xl backdrop-blur-xl transition-colors hover:border-emerald-500/50 hover:text-emerald-300"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset Island View
+          </button>
+        </div>
       </div>
 
       {/* Bottom-Left Compact Legend */}
