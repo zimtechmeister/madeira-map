@@ -1,4 +1,9 @@
 import { haversineKm, inferCorridor, estimateHubOffsetMinutes } from '../data/origins.mjs';
+import {
+  estimateTaxiCost,
+  estimateBusLegCost,
+  estimateFinishToStartBusCost,
+} from './transportCost.mjs';
 
 const OSRM_BASE = 'https://router.project-osrm.org';
 
@@ -26,10 +31,12 @@ function fallbackCarEstimate(originLat, originLon, destLat, destLon) {
   const roadKm = Math.max(0.5, straightKm * 1.48);
   // Madeira average speed ~42 km/h (via rápida + steep mountain switchbacks)
   const durationMin = Math.max(4, Math.round((roadKm / 42) * 60 + 3));
+  const distanceKm = Math.round(roadKm * 10) / 10;
   return {
     durationMin,
-    distanceKm: Math.round(roadKm * 10) / 10,
+    distanceKm,
     source: 'estimate',
+    taxiCost: estimateTaxiCost(distanceKm, durationMin),
   };
 }
 
@@ -46,8 +53,13 @@ export function computePointBusEstimate(origin, point, carEstimate) {
   const straightKm = haversineKm(origin.lat, origin.lon, point.coord[0], point.coord[1]);
   const roadKm = carEstimate?.distanceKm ?? Math.max(0.5, straightKm * 1.48);
 
+  const withCost = (est) => ({
+    ...est,
+    cost: estimateBusLegCost(est, originCorridor, point, carEstimate),
+  });
+
   if (point.busAccess === 'none') {
-    return {
+    return withCost({
       accessible: false,
       mode: 'none',
       durationMin: null,
@@ -57,13 +69,13 @@ export function computePointBusEstimate(origin, point, carEstimate) {
       transfers: null,
       summary: 'No direct public bus',
       detail: point.notes || 'No regular public bus serves this trailhead.',
-    };
+    });
   }
 
   // Within walking distance of origin
   if (straightKm < 1.2) {
     const walkMin = Math.max(5, Math.round(straightKm * 18));
-    return {
+    return withCost({
       accessible: true,
       mode: 'walk',
       durationMin: walkMin,
@@ -73,7 +85,7 @@ export function computePointBusEstimate(origin, point, carEstimate) {
       transfers: 0,
       summary: `${walkMin} min walk`,
       detail: 'Within walking distance of your selected starting spot.',
-    };
+    });
   }
 
   // Shuttle-based (e.g. Pico do Areeiro or Achada do Teixeira transfers)
@@ -81,7 +93,7 @@ export function computePointBusEstimate(origin, point, carEstimate) {
     const fromFunchal = point.baseBusMinutesFromFunchal ?? 45;
     if (originCorridor === 'funchal') {
       const total = fromFunchal + hubOffset;
-      return {
+      return withCost({
         accessible: true,
         mode: 'shuttle',
         durationMin: total,
@@ -91,12 +103,12 @@ export function computePointBusEstimate(origin, point, carEstimate) {
         transfers: hubOffset > 0 ? 1 : 0,
         summary: `~${total} min (Shuttle/Transfer)`,
         detail: point.notes,
-      };
+      });
     }
 
     if (originCorridor === point.busCorridor) {
       const localTransit = Math.max(15, Math.round((carEstimate?.durationMin ?? 20) * 1.45 + 8));
-      return {
+      return withCost({
         accessible: true,
         mode: 'shuttle',
         durationMin: localTransit,
@@ -106,11 +118,11 @@ export function computePointBusEstimate(origin, point, carEstimate) {
         transfers: 1,
         summary: `~${localTransit} min (Local bus + taxi)`,
         detail: point.notes,
-      };
+      });
     }
 
     const total = hubOffset + 15 + fromFunchal;
-    return {
+    return withCost({
       accessible: true,
       mode: 'shuttle',
       durationMin: total,
@@ -120,7 +132,7 @@ export function computePointBusEstimate(origin, point, carEstimate) {
       transfers: 1,
       summary: `~${total} min (via Funchal + shuttle)`,
       detail: `${point.notes} From ${origin.shortName || origin.name}, allow ~${hubOffset} min to reach Funchal first.`,
-    };
+    });
   }
 
   // Direct or transfer public SIGA bus
@@ -130,7 +142,7 @@ export function computePointBusEstimate(origin, point, carEstimate) {
   if (originCorridor === 'funchal') {
     const total = baseFromFunchal + hubOffset + walkMin;
     const transfers = (hubOffset > 5 ? 1 : 0) + (point.busAccess === 'transfer' ? 1 : 0);
-    return {
+    return withCost({
       accessible: true,
       mode: point.busAccess,
       durationMin: total,
@@ -140,14 +152,14 @@ export function computePointBusEstimate(origin, point, carEstimate) {
       transfers,
       summary: `~${total} min`,
       detail: point.notes,
-    };
+    });
   }
 
   // Same corridor -> direct regional bus estimate instead of backtracking to Funchal
   if (originCorridor === point.busCorridor) {
     const corridorRide = Math.max(10, Math.round((roadKm / 30) * 60 + 6));
     const total = corridorRide + walkMin + (point.busAccess === 'transfer' ? 10 : 0);
-    return {
+    return withCost({
       accessible: true,
       mode: point.busAccess,
       durationMin: total,
@@ -157,13 +169,13 @@ export function computePointBusEstimate(origin, point, carEstimate) {
       transfers: point.busAccess === 'transfer' ? 1 : 0,
       summary: `~${total} min (Regional corridor)`,
       detail: `Direct along the ${originCorridor} bus corridor without returning to Funchal. ${point.notes}`,
-    };
+    });
   }
 
   // Different corridor -> route via Funchal hub (Madeira's hub-and-spoke SIGA network)
   const transferWait = 15;
   const viaFunchal = hubOffset + transferWait + baseFromFunchal + walkMin;
-  return {
+  return withCost({
     accessible: true,
     mode: 'transfer',
     durationMin: viaFunchal,
@@ -173,7 +185,7 @@ export function computePointBusEstimate(origin, point, carEstimate) {
     transfers: point.busAccess === 'transfer' ? 2 : 1,
     summary: `~${viaFunchal} min (via Funchal)`,
     detail: `Most Madeira intercity buses connect through Funchal (~${hubOffset} min + transfer). ${point.notes}`,
-  };
+  });
 }
 
 /**
@@ -202,13 +214,18 @@ export function computeBusEstimate(origin, hike, carEstimate) {
  * (for Rental Car recovery on one-way hikes).
  */
 function computeFinishToStartBusEstimate(startPoint, finishPoint, carRoute) {
+  const withCost = (est) => ({
+    ...est,
+    cost: estimateFinishToStartBusCost(est, startPoint, finishPoint),
+  });
+
   if (
     startPoint.busAccess === 'none' ||
     finishPoint.busAccess === 'none' ||
     startPoint.busAccess === 'shuttle' ||
     finishPoint.busAccess === 'shuttle'
   ) {
-    return {
+    return withCost({
       accessible: false,
       mode: 'none',
       durationMin: null,
@@ -218,7 +235,7 @@ function computeFinishToStartBusEstimate(startPoint, finishPoint, carRoute) {
       transfers: null,
       summary: 'No direct bus between endpoints',
       detail: `No regular public bus connects ${finishPoint.name} directly back to ${startPoint.name}. Expect a ~${carRoute.durationMin} min taxi/Bolt or hike out-and-back.`,
-    };
+    });
   }
 
   const straightKm = haversineKm(
@@ -230,7 +247,7 @@ function computeFinishToStartBusEstimate(startPoint, finishPoint, carRoute) {
 
   if (straightKm < 1.2) {
     const walkMin = Math.max(5, Math.round(straightKm * 18));
-    return {
+    return withCost({
       accessible: true,
       mode: 'walk',
       durationMin: walkMin,
@@ -240,13 +257,13 @@ function computeFinishToStartBusEstimate(startPoint, finishPoint, carRoute) {
       transfers: 0,
       summary: `${walkMin} min walk`,
       detail: 'Finish point is within walking distance of your parked car.',
-    };
+    });
   }
 
   const sameCorridor = startPoint.busCorridor === finishPoint.busCorridor;
   if (sameCorridor) {
     const rideMin = Math.max(12, Math.round(carRoute.durationMin * 1.65 + 8));
-    return {
+    return withCost({
       accessible: true,
       mode: 'direct',
       durationMin: rideMin,
@@ -256,14 +273,14 @@ function computeFinishToStartBusEstimate(startPoint, finishPoint, carRoute) {
       transfers: 0,
       summary: `~${rideMin} min by bus`,
       detail: `Regional buses along the ${finishPoint.busCorridor} corridor connect ${finishPoint.name} back toward ${startPoint.name} (check exact timetable).`,
-    };
+    });
   }
 
   const viaFunchalMin =
     (finishPoint.baseBusMinutesFromFunchal ?? 50) +
     15 +
     (startPoint.baseBusMinutesFromFunchal ?? 45);
-  return {
+  return withCost({
     accessible: true,
     mode: 'transfer',
     durationMin: viaFunchalMin,
@@ -273,7 +290,7 @@ function computeFinishToStartBusEstimate(startPoint, finishPoint, carRoute) {
     transfers: 1,
     summary: `~${viaFunchalMin} min (via Funchal)`,
     detail: `Public bus requires transferring via Funchal (~${viaFunchalMin} min total), so a ~${carRoute.durationMin} min taxi/Bolt or skipping the rental car is usually much faster.`,
-  };
+  });
 }
 
 /**
@@ -312,10 +329,13 @@ export async function computeBatchTravelTimes(origin, hikes) {
         const durSec = data.durations[0][i + 1];
         const distM = data.distances[0][i + 1];
         if (typeof durSec === 'number' && typeof distM === 'number' && Number.isFinite(durSec)) {
+          const durationMin = Math.max(2, Math.round(durSec / 60));
+          const distanceKm = Math.round((distM / 1000) * 10) / 10;
           carByHikeId[hikes[i].id] = {
-            durationMin: Math.max(2, Math.round(durSec / 60)),
-            distanceKm: Math.round((distM / 1000) * 10) / 10,
+            durationMin,
+            distanceKm,
             source: 'osrm',
+            taxiCost: estimateTaxiCost(distanceKm, durationMin),
           };
         } else {
           carByHikeId[hikes[i].id] = fallbackCarEstimate(
@@ -377,11 +397,14 @@ export async function fetchDrivingRoute(fromLat, fromLon, toLat, toLon) {
     const route = json.routes?.[0];
     if (!route) throw new Error('No OSRM route found');
 
+    const durationMin = Math.max(2, Math.round(route.duration / 60));
+    const distanceKm = Math.round((route.distance / 1000) * 10) / 10;
     const data = {
-      durationMin: Math.max(2, Math.round(route.duration / 60)),
-      distanceKm: Math.round((route.distance / 1000) * 10) / 10,
+      durationMin,
+      distanceKm,
       geometry: route.geometry, // GeoJSON LineString ([lon, lat])
       source: 'osrm',
+      taxiCost: estimateTaxiCost(distanceKm, durationMin),
     };
     pruneCache(routeCache);
     routeCache.set(key, { ts: Date.now(), data });

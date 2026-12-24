@@ -6,6 +6,7 @@ import {
   Car,
   CheckCircle2,
   Clock,
+  Euro,
   ExternalLink,
   Eye,
   EyeOff,
@@ -14,6 +15,7 @@ import {
   GitBranch,
   Heart,
   MapPin,
+  Minus,
   Mountain,
   Navigation,
   ParkingCircle,
@@ -24,6 +26,7 @@ import {
   Sparkles,
   Ticket,
   TrendingUp,
+  Users,
   X,
   Zap,
 } from 'lucide-react';
@@ -47,6 +50,13 @@ import {
   getStatusMeta,
   getTypeLabel,
 } from '../utils/format';
+import {
+  computeDayTransportCost,
+  computeNoCarLegCost,
+  formatEurRange,
+  GIRO_DAY_PASS_EUR,
+  scaleTaxiForTravelers,
+} from '../utils/cost';
 
 interface HikeDetailDrawerProps {
   hike: Hike | null;
@@ -55,6 +65,8 @@ interface HikeDetailDrawerProps {
   origin: Origin;
   transportMode: TransportMode;
   onChangeTransportMode: (mode: TransportMode) => void;
+  travelers: number;
+  onChangeTravelers: (n: number) => void;
   selectedContinuationId: string | null;
   onSelectContinuation: (id: string | null) => void;
   onSelectHike: (hike: Hike) => void;
@@ -102,6 +114,8 @@ export function HikeDetailDrawer({
   origin,
   transportMode,
   onChangeTransportMode,
+  travelers,
+  onChangeTravelers,
   selectedContinuationId,
   onSelectContinuation,
   onSelectHike,
@@ -172,11 +186,62 @@ export function HikeDetailDrawer({
   const outboundBus = planLogistics?.outboundBus ?? travelTime?.bus ?? null;
   const outboundCarMin = outboundRoute?.durationMin ?? travelTime?.car.durationMin;
   const outboundCarKm = outboundRoute?.distanceKm ?? travelTime?.car.distanceKm;
+  const outboundTaxi = outboundRoute?.taxiCost ?? travelTime?.car.taxiCost ?? null;
 
   const returnToOriginRoute = planLogistics?.returnToOriginRoute ?? null;
   const returnToOriginBus = planLogistics?.returnToOriginBus ?? null;
+  const returnToOriginTaxi = returnToOriginRoute?.taxiCost ?? null;
   const returnToStartRoute = planLogistics?.returnToStartRoute ?? null;
   const returnToStartBus = planLogistics?.returnToStartBus ?? null;
+  const returnToStartTaxi = returnToStartRoute?.taxiCost ?? null;
+
+  // Approximate taxi / bus cost calculations (only included when taxi/bus/shuttle is part of the plan)
+  const dayCost = computeDayTransportCost({
+    transportMode,
+    isRoundTrip: effectiveIsRoundTrip,
+    outboundBus,
+    outboundTaxi,
+    returnToOriginBus,
+    returnToOriginTaxi,
+    returnToStartBus,
+    returnToStartTaxi,
+    travelers,
+  });
+
+  const step1NoCarCost =
+    transportMode === 'no-car'
+      ? computeNoCarLegCost(outboundBus, outboundTaxi, travelers)
+      : null;
+
+  const step1TaxiAlt = outboundTaxi
+    ? scaleTaxiForTravelers(outboundTaxi, travelers)
+    : null;
+
+  const step3NoCarCost =
+    transportMode === 'no-car'
+      ? computeNoCarLegCost(
+          effectiveIsRoundTrip ? outboundBus : returnToOriginBus,
+          effectiveIsRoundTrip ? outboundTaxi : returnToOriginTaxi,
+          travelers
+        )
+      : null;
+
+  const step3ReturnHomeTaxiAlt = returnToOriginTaxi
+    ? scaleTaxiForTravelers(returnToOriginTaxi, travelers)
+    : null;
+
+  const step3RecoveryTaxi =
+    transportMode === 'car' && !effectiveIsRoundTrip && returnToStartTaxi
+      ? scaleTaxiForTravelers(returnToStartTaxi, travelers)
+      : null;
+
+  const step3RecoveryBusCost =
+    transportMode === 'car' &&
+    !effectiveIsRoundTrip &&
+    returnToStartBus?.accessible &&
+    returnToStartBus.cost
+      ? returnToStartBus.cost
+      : null;
 
   // Total door-to-door day duration estimate
   const outboundLegMin =
@@ -683,6 +748,137 @@ export function HikeDetailDrawer({
             </div>
           </div>
 
+          {/* Approximate Taxi / Bus Cost Summary (only shown when taxi, bus, or shuttle is included) */}
+          {dayCost.included &&
+            dayCost.primaryMinEur !== undefined &&
+            dayCost.primaryMaxEur !== undefined && (
+              <div
+                className={`rounded-xl border p-2.5 space-y-1.5 ${
+                  dayCost.reason === 'car-recovery'
+                    ? 'border-amber-500/35 bg-amber-950/25'
+                    : 'border-emerald-500/30 bg-emerald-950/20'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Euro
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        dayCost.reason === 'car-recovery'
+                          ? 'text-amber-300'
+                          : 'text-emerald-300'
+                      }`}
+                    />
+                    <span
+                      className={`truncate text-[10px] font-bold uppercase tracking-wider ${
+                        dayCost.reason === 'car-recovery'
+                          ? 'text-amber-200'
+                          : 'text-emerald-200'
+                      }`}
+                    >
+                      {dayCost.title}
+                    </span>
+                  </div>
+
+                  {/* Compact Traveler Count Stepper (1–8) */}
+                  <div
+                    className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-950/90 px-1.5 py-0.5"
+                    title="Adjust number of travelers to scale bus tickets and split taxi/Bolt cost"
+                  >
+                    <Users className="h-3 w-3 text-slate-400" />
+                    <button
+                      type="button"
+                      onClick={() => onChangeTravelers(Math.max(1, travelers - 1))}
+                      disabled={travelers <= 1}
+                      aria-label="Decrease travelers"
+                      className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-35"
+                    >
+                      <Minus className="h-2.5 w-2.5" />
+                    </button>
+                    <span className="min-w-[1.25rem] text-center font-mono-num text-[11px] font-bold text-white">
+                      {travelers}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onChangeTravelers(Math.min(8, travelers + 1))}
+                      disabled={travelers >= 8}
+                      aria-label="Increase travelers"
+                      className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-35"
+                    >
+                      <Plus className="h-2.5 w-2.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Primary Cost Row */}
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-slate-100">
+                      {dayCost.primaryLabel}
+                    </div>
+                    {dayCost.primaryDetail && (
+                      <div className="text-[10px] text-slate-400">
+                        {dayCost.primaryDetail}
+                      </div>
+                    )}
+                  </div>
+                  <div className="shrink-0 text-right font-mono-num">
+                    <div
+                      className={`text-sm font-extrabold ${
+                        dayCost.reason === 'car-recovery'
+                          ? 'text-amber-200'
+                          : 'text-emerald-200'
+                      }`}
+                    >
+                      {formatEurRange(dayCost.primaryMinEur, dayCost.primaryMaxEur)}
+                    </div>
+                    {dayCost.perPersonRange && (
+                      <div className="text-[10px] text-slate-400">
+                        {dayCost.perPersonRange}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* GIRO 24h Pass Money-Saver Tip */}
+                {dayCost.giroPassTip && (
+                  <div className="rounded-lg border border-teal-500/25 bg-teal-950/35 px-2 py-1 text-[10px] text-teal-200">
+                    Tip: A 24h island-wide SIGA GIRO pass is{' '}
+                    <span className="font-mono-num font-bold">
+                      €{GIRO_DAY_PASS_EUR.toFixed(2)}/person
+                    </span>
+                    {travelers > 1 && (
+                      <span className="font-mono-num text-teal-300/90">
+                        {' '}
+                        (€{(GIRO_DAY_PASS_EUR * travelers).toFixed(2)} for {travelers})
+                      </span>
+                    )}{' '}
+                    + €0.50 card.
+                  </div>
+                )}
+
+                {/* Secondary Alternative Comparison (Bus option or All-Taxi comparison) */}
+                {dayCost.secondaryLabel && dayCost.secondaryRange && (
+                  <div className="flex items-center justify-between gap-2 border-t border-slate-800/80 pt-1.5 text-[11px]">
+                    <span className="truncate text-slate-400">
+                      {dayCost.secondaryLabel}
+                    </span>
+                    <span className="shrink-0 font-mono-num font-semibold text-slate-200">
+                      {dayCost.secondaryRange}
+                      {dayCost.secondaryPerPerson && (
+                        <span className="ml-1 text-[10px] font-normal text-slate-400">
+                          ({dayCost.secondaryPerPerson})
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                )}
+
+                <div className="text-[9.5px] leading-tight text-slate-500">
+                  Approx. 2026 Madeira tariffs (SIGA €2–2.65 · Bolt vs. metered taxi · excl. €3 IFCN trail fee).
+                </div>
+              </div>
+            )}
+
           {/* 3-Step Visual Itinerary */}
           <div className="space-y-2.5">
             {/* STEP 1: GET TO START */}
@@ -727,6 +923,23 @@ export function HikeDetailDrawer({
                           ? 'Walkable'
                           : 'Public Bus'}
                       </div>
+                      {step1NoCarCost && (
+                        <div
+                          className={`text-[10px] font-bold ${
+                            step1NoCarCost.kind === 'walk'
+                              ? 'text-emerald-400'
+                              : 'text-emerald-300'
+                          }`}
+                          title={step1NoCarCost.note}
+                        >
+                          {step1NoCarCost.headline}
+                          {step1NoCarCost.included && (
+                            <span className="ml-1 font-normal text-slate-400">
+                              {step1NoCarCost.sublabel}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </>
                   ) : (
                     <>
@@ -736,6 +949,14 @@ export function HikeDetailDrawer({
                       {outboundCarMin !== undefined && (
                         <div className="text-[10px] text-slate-400">
                           ~{formatMinutes(outboundCarMin)} taxi
+                        </div>
+                      )}
+                      {step1NoCarCost && (
+                        <div
+                          className="text-[10px] font-bold text-amber-200"
+                          title={step1NoCarCost.note}
+                        >
+                          {step1NoCarCost.headline}
                         </div>
                       )}
                     </>
@@ -802,7 +1023,10 @@ export function HikeDetailDrawer({
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition-colors hover:text-white"
                     >
-                      Taxi Route ({formatMinutes(outboundCarMin)})
+                      Taxi Route ({formatMinutes(outboundCarMin)}
+                      {step1TaxiAlt &&
+                        ` · ${formatEurRange(step1TaxiAlt.minEur, step1TaxiAlt.maxEur)}`}
+                      )
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   </>
@@ -903,6 +1127,14 @@ export function HikeDetailDrawer({
                       <div className="text-[10px] text-slate-400">
                         {transportMode === 'car' ? 'Drive home' : 'Return home'}
                       </div>
+                      {transportMode === 'no-car' && step3NoCarCost && (
+                        <div
+                          className="text-[10px] font-bold text-emerald-300"
+                          title={step3NoCarCost.note}
+                        >
+                          {step3NoCarCost.headline}
+                        </div>
+                      )}
                     </>
                   ) : transportMode === 'car' ? (
                     <>
@@ -916,6 +1148,17 @@ export function HikeDetailDrawer({
                           ? `${returnToStartRoute.distanceKm} km to car`
                           : 'Taxi to car'}
                       </div>
+                      {step3RecoveryTaxi && (
+                        <div className="text-[10px] font-bold text-amber-300">
+                          {formatEurRange(
+                            step3RecoveryTaxi.minEur,
+                            step3RecoveryTaxi.maxEur
+                          )}{' '}
+                          <span className="font-normal text-amber-200/75">
+                            taxi
+                          </span>
+                        </div>
+                      )}
                     </>
                   ) : returnToOriginBus?.accessible ? (
                     <>
@@ -927,6 +1170,14 @@ export function HikeDetailDrawer({
                           ? 'Shuttle / Bus'
                           : 'Public Bus'}
                       </div>
+                      {step3NoCarCost && (
+                        <div
+                          className="text-[10px] font-bold text-violet-300"
+                          title={step3NoCarCost.note}
+                        >
+                          {step3NoCarCost.headline}
+                        </div>
+                      )}
                     </>
                   ) : (
                     <>
@@ -938,6 +1189,14 @@ export function HikeDetailDrawer({
                       <div className="text-[10px] text-slate-400">
                         Taxi / Transfer
                       </div>
+                      {step3NoCarCost && (
+                        <div
+                          className="text-[10px] font-bold text-amber-300"
+                          title={step3NoCarCost.note}
+                        >
+                          {step3NoCarCost.headline}
+                        </div>
+                      )}
                     </>
                   )}
                 </div>
@@ -962,7 +1221,14 @@ export function HikeDetailDrawer({
                       {activeContinuation?.carAdvice ||
                         `Your car is parked back at ${hike.startName}. Returning from ${finalEndName} by taxi/Bolt takes ~${formatMinutes(
                           returnToStartRoute?.durationMin
-                        )} (${returnToStartRoute?.distanceKm ?? '—'} km) before driving home (~${formatMinutes(
+                        )} (${returnToStartRoute?.distanceKm ?? '—'} km${
+                          step3RecoveryTaxi
+                            ? `, ${formatEurRange(
+                                step3RecoveryTaxi.minEur,
+                                step3RecoveryTaxi.maxEur
+                              )}`
+                            : ''
+                        }) before driving home (~${formatMinutes(
                           outboundCarMin
                         )}).`}
                     </p>
@@ -971,9 +1237,22 @@ export function HikeDetailDrawer({
                         <span className="font-semibold text-slate-200">
                           Bus Finish → Car:{' '}
                         </span>
-                        {returnToStartBus.accessible
-                          ? `${returnToStartBus.summary} (${returnToStartBus.lines[0]})`
-                          : returnToStartBus.summary}
+                        {returnToStartBus.accessible ? (
+                          <>
+                            {`${returnToStartBus.summary} (${returnToStartBus.lines[0]})`}
+                            {step3RecoveryBusCost && step3RecoveryBusCost.kind !== 'walk' && (
+                              <span className="ml-1.5 font-mono-num font-bold text-teal-300">
+                                {formatEurRange(
+                                  step3RecoveryBusCost.busMinEur * travelers,
+                                  step3RecoveryBusCost.busMaxEur * travelers
+                                )}
+                                {travelers === 1 ? '/pp' : ` (${travelers} pax)`}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          returnToStartBus.summary
+                        )}
                       </div>
                     )}
                     <div className="flex flex-wrap gap-1.5 pt-0.5">
@@ -985,6 +1264,11 @@ export function HikeDetailDrawer({
                       >
                         <Car className="h-3 w-3" />
                         Taxi/Road to Car
+                        {step3RecoveryTaxi && (
+                          <span className="font-mono-num opacity-90">
+                            ({formatEurRange(step3RecoveryTaxi.minEur, step3RecoveryTaxi.maxEur)})
+                          </span>
+                        )}
                         <ExternalLink className="h-3 w-3" />
                       </a>
                       {returnToStartBus?.accessible && (
@@ -1060,7 +1344,13 @@ export function HikeDetailDrawer({
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition-colors hover:text-white"
                       >
-                        Taxi Home ({formatMinutes(returnToOriginRoute?.durationMin)})
+                        Taxi Home ({formatMinutes(returnToOriginRoute?.durationMin)}
+                        {step3ReturnHomeTaxiAlt &&
+                          ` · ${formatEurRange(
+                            step3ReturnHomeTaxiAlt.minEur,
+                            step3ReturnHomeTaxiAlt.maxEur
+                          )}`}
+                        )
                         <ExternalLink className="h-3 w-3" />
                       </a>
                     </div>

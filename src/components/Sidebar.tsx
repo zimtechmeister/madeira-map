@@ -23,6 +23,7 @@ import type {
   Origin,
   SortOption,
   TrailType,
+  TransportMode,
 } from '../types';
 import {
   buildGoogleMapsUrl,
@@ -32,11 +33,13 @@ import {
   getRouteFormatMeta,
   getStatusMeta,
 } from '../utils/format';
+import { formatCompactOneWayCost } from '../utils/cost';
 
 interface SidebarProps {
   hikes: Hike[];
   totalCount: number;
   origin: Origin;
+  transportMode: TransportMode;
   travelTimes: Record<string, HikeTravelTime>;
   loadingTimes: boolean;
   selectedHikeId: string | null;
@@ -67,6 +70,7 @@ export function Sidebar({
   hikes,
   totalCount,
   origin,
+  transportMode,
   travelTimes,
   loadingTimes,
   selectedHikeId,
@@ -531,20 +535,45 @@ export function Sidebar({
                       : formatMinutes(travel?.car.durationMin)}
                   </span>
 
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono-num ${
-                      travel?.bus.accessible
-                        ? 'bg-slate-800/90 text-teal-300'
-                        : 'bg-slate-900/80 text-slate-500'
-                    }`}
-                  >
-                    <Bus className="h-3 w-3" />
-                    {loadingTimes && !travel
-                      ? '…'
-                      : travel?.bus.accessible
-                      ? formatMinutes(travel.bus.durationMin)
-                      : 'No bus'}
-                  </span>
+                  {(() => {
+                    const compactCost = formatCompactOneWayCost(
+                      travel?.bus,
+                      travel?.car.taxiCost
+                    );
+                    const showCostInline =
+                      transportMode === 'no-car' && Boolean(compactCost);
+
+                    return (
+                      <span
+                        title={compactCost?.tooltip}
+                        className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono-num ${
+                          travel?.bus.accessible
+                            ? 'bg-slate-800/90 text-teal-300'
+                            : showCostInline
+                            ? 'bg-amber-950/50 text-amber-300 ring-1 ring-amber-500/25'
+                            : 'bg-slate-900/80 text-slate-500'
+                        }`}
+                      >
+                        <Bus className="h-3 w-3" />
+                        {loadingTimes && !travel ? (
+                          '…'
+                        ) : travel?.bus.accessible ? (
+                          <>
+                            <span>{formatMinutes(travel.bus.durationMin)}</span>
+                            {showCostInline && compactCost && (
+                              <span className="text-emerald-300/90">
+                                · {compactCost.label}
+                              </span>
+                            )}
+                          </>
+                        ) : showCostInline && compactCost ? (
+                          <span>Taxi {compactCost.label}</span>
+                        ) : (
+                          'No bus'
+                        )}
+                      </span>
+                    );
+                  })()}
 
                   <a
                     href={mapsUrl}

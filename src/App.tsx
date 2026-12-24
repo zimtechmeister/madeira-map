@@ -22,6 +22,7 @@ import { detectCurrentMadeiraOrigin } from './utils/geolocation';
 
 const ORIGIN_STORAGE_KEY = 'madeira-trails:origin:v2';
 const TRANSPORT_STORAGE_KEY = 'madeira-trails:transport-mode:v1';
+const TRAVELERS_STORAGE_KEY = 'madeira-trails:travelers:v1';
 const ACTIVE_MEMBER_STORAGE_KEY = 'madeira-trails:active-member:v1';
 const MEMBER_PROMPT_DISMISSED_KEY = 'madeira-trails:member-prompt-dismissed:v1';
 
@@ -48,6 +49,15 @@ export function App() {
       // ignore storage errors
     }
     return 'car';
+  });
+  const [travelers, setTravelers] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem(TRAVELERS_STORAGE_KEY));
+      if (Number.isInteger(saved) && saved >= 1 && saved <= 8) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 1;
   });
   const [cartoEnabled, setCartoEnabled] = useState(false);
   const [travelTimes, setTravelTimes] = useState<Record<string, HikeTravelTime>>({});
@@ -99,6 +109,16 @@ export function App() {
     setTransportMode(mode);
     try {
       localStorage.setItem(TRANSPORT_STORAGE_KEY, mode);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleChangeTravelers = useCallback((next: number) => {
+    const clamped = Math.max(1, Math.min(8, Math.round(next)));
+    setTravelers(clamped);
+    try {
+      localStorage.setItem(TRAVELERS_STORAGE_KEY, String(clamped));
     } catch {
       // ignore storage errors
     }
@@ -694,6 +714,7 @@ export function App() {
             hikes={filteredHikes}
             totalCount={hikes.length}
             origin={origin}
+            transportMode={transportMode}
             travelTimes={travelTimes}
             loadingTimes={loadingTimes}
             selectedHikeId={selectedHikeId}
@@ -747,6 +768,8 @@ export function App() {
             origin={origin}
             transportMode={transportMode}
             onChangeTransportMode={handleChangeTransportMode}
+            travelers={travelers}
+            onChangeTravelers={handleChangeTravelers}
             selectedContinuationId={selectedContinuationId}
             onSelectContinuation={setSelectedContinuationId}
             onSelectHike={handleSelectHike}

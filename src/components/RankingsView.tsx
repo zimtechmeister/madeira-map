@@ -32,6 +32,7 @@ import {
   getRouteFormatMeta,
   getStatusMeta,
 } from '../utils/format';
+import { formatCompactOneWayCost } from '../utils/cost';
 
 interface RankingsViewProps {
   hikes: Hike[];
@@ -635,18 +636,38 @@ export function RankingsView({
                     </td>
 
                     <td className="px-3 py-3">
-                      {travel?.bus.accessible ? (
-                        <div>
-                          <div className="font-mono-num font-semibold text-teal-300">
-                            {formatMinutes(travel.bus.durationMin)}
+                      {(() => {
+                        const compactCost = formatCompactOneWayCost(
+                          travel?.bus,
+                          travel?.car.taxiCost
+                        );
+                        return travel?.bus.accessible ? (
+                          <div title={compactCost?.tooltip}>
+                            <div className="flex items-baseline gap-1.5 font-mono-num">
+                              <span className="font-semibold text-teal-300">
+                                {formatMinutes(travel.bus.durationMin)}
+                              </span>
+                              {compactCost && (
+                                <span className="text-[10px] font-semibold text-emerald-300/90">
+                                  {compactCost.label}
+                                </span>
+                              )}
+                            </div>
+                            <div className="max-w-[155px] truncate text-[10px] text-slate-500">
+                              {travel.bus.lines[0]}
+                            </div>
                           </div>
-                          <div className="max-w-[140px] truncate text-[10px] text-slate-500">
-                            {travel.bus.lines[0]}
+                        ) : (
+                          <div title={compactCost?.tooltip}>
+                            <div className="text-slate-500">No direct bus</div>
+                            {compactCost && (
+                              <div className="font-mono-num text-[10px] font-medium text-amber-300/85">
+                                Taxi {compactCost.label}
+                              </div>
+                            )}
                           </div>
-                        </div>
-                      ) : (
-                        <span className="text-slate-500">No direct bus</span>
-                      )}
+                        );
+                      })()}
                     </td>
 
                     <td className="px-3 py-3 text-right">

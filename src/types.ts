@@ -129,10 +129,28 @@ export interface Hike {
   officialPassingPlaces: string | null;
 }
 
+export interface TaxiCostEstimate {
+  boltEur: number;
+  taxiEur: number;
+  distanceKm: number;
+  maxPassengers: 4;
+}
+
+export interface BusCostEstimate {
+  kind: 'walk' | 'bus' | 'bus-plus-taxi' | 'shuttle';
+  busMinEur: number;
+  busMaxEur: number;
+  roundTripMinEur?: number;
+  roundTripMaxEur?: number;
+  taxiAddon: TaxiCostEstimate | null;
+  note: string;
+}
+
 export interface CarEstimate {
   durationMin: number;
   distanceKm: number;
   source: 'osrm' | 'estimate';
+  taxiCost?: TaxiCostEstimate | null;
 }
 
 export interface BusEstimate {
@@ -145,6 +163,7 @@ export interface BusEstimate {
   transfers: number | null;
   summary: string;
   detail: string;
+  cost?: BusCostEstimate | null;
 }
 
 export interface HikeTravelTime {
@@ -160,6 +179,7 @@ export interface DrivingRoute {
     coordinates: [number, number][]; // [lon, lat]
   };
   source: 'osrm' | 'estimate';
+  taxiCost?: TaxiCostEstimate | null;
 }
 
 export interface PlanLogistics {
