@@ -200,6 +200,91 @@ const TRAIL_SOURCES = {
   },
   // Levada do Bom Sucesso
   'classic-bom-sucesso': { type: 'relations', ids: [4444583] },
+
+  // === 6 Additional Curral das Freiras Trails ===
+  // Vereda da Boca dos Namorados (OSM relation down Escadinhas Lombo Chão + village walk to Curral das Freiras center)
+  'classic-boca-namorados': {
+    type: 'composite',
+    parts: [
+      { type: 'relations', ids: [5610434] },
+      {
+        type: 'foot-route',
+        points: [
+          [32.70587, -16.97427],
+          [32.7208, -16.9657],
+        ],
+      },
+    ],
+  },
+  // Vereda da Fajã Escura (Boca da Corrida along PR 12 to Relvinha + descent to Fajã Escura)
+  'classic-faja-escura': {
+    type: 'composite',
+    parts: [
+      {
+        type: 'relations',
+        ids: [2239198],
+        clip: {
+          from: [32.71097, -16.98685],
+          to: [32.73098, -16.98538],
+        },
+      },
+      { type: 'relations', ids: [4444479] },
+    ],
+  },
+  // Pico Grande via Fajã Escura / Colmeal (KM Vertical: Vereda da Fajã Escura + Vereda do Pico Grande)
+  'classic-colmeal-pico-grande': {
+    type: 'composite',
+    parts: [
+      { type: 'relations', ids: [4444479] },
+      { type: 'relations', ids: [4444478] },
+    ],
+  },
+  // Vereda da Boca das Torrinhas (Fajã dos Cardos via PR 2 to Boca das Torrinhas + PR 1.3 to Pico Ruivo)
+  'classic-torrinhas-pico-ruivo': {
+    type: 'composite',
+    parts: [
+      {
+        type: 'relations',
+        ids: [4298398],
+        clip: {
+          from: [32.74257, -16.96608],
+          to: [32.75496, -16.976],
+        },
+      },
+      {
+        type: 'relations',
+        ids: [4441702],
+        clip: {
+          from: [32.75504, -16.97582],
+          to: [32.76026, -16.94158],
+        },
+      },
+    ],
+  },
+  // Levada do Poiso & Levada do Pico Furão (short climb up PR 2 from Fajã dos Cardos + levada balcony)
+  'classic-levada-pico-furao': {
+    type: 'composite',
+    parts: [
+      {
+        type: 'relations',
+        ids: [4298398],
+        clip: {
+          from: [32.74257, -16.96608],
+          to: [32.74364, -16.96969],
+        },
+      },
+      {
+        type: 'relations',
+        ids: [19604129],
+        clip: {
+          from: [32.74367, -16.96972],
+          to: [32.74768, -16.9567],
+        },
+      },
+    ],
+  },
+  // Vereda da Trompica (Boca da Corrida western rim circular loop)
+  'classic-vereda-trompica': { type: 'relations', ids: [4442868] },
 };
 
 // --- Geometry helpers ---

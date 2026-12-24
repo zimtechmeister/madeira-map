@@ -974,6 +974,182 @@ export const HIKE_LOGISTICS_OVERRIDES = {
         'Ride the Funchal Cable Car or HF Bus 20/21/22 straight down to Funchal, or take the Botanical Garden Cable Car back across the gorge to your car!',
     },
   },
+
+  'classic-boca-namorados': {
+    startRoadAccess: true,
+    endRoadAccess: true,
+    endAccess: {
+      name: 'Curral das Freiras Village (640 m)',
+      roadAccess: true,
+      busAccess: 'direct',
+      busCorridor: 'central',
+      busLines: ['SIGA 81 (Curral das Freiras ↔ Lombo Chão ↔ Funchal)'],
+      busStopName: 'Curral das Freiras Center',
+      busWalkMinutes: 2,
+      baseBusMinutesFromFunchal: 45,
+      returnNotes:
+        'Easy bus return! SIGA Line 81 runs frequently from Curral das Freiras (and stops at Lombo Chão if you finish early) straight back to Funchal. If you parked at Boca dos Namorados, a taxi back via Jardim da Serra takes ~25 min.',
+    },
+  },
+
+  'classic-faja-escura': {
+    startRoadAccess: true,
+    endRoadAccess: true,
+    endAccess: {
+      name: 'Fajã Escura (Curral das Freiras, 670 m)',
+      roadAccess: true,
+      busAccess: 'direct',
+      busCorridor: 'central',
+      busLines: ['SIGA 81 (Fajã Escura / Curral das Freiras ↔ Funchal)'],
+      busStopName: 'Fajã Escura / Curral das Freiras',
+      busWalkMinutes: 5,
+      baseBusMinutesFromFunchal: 50,
+      returnNotes:
+        'Great valley finish! Catch SIGA Line 81 from Fajã Escura or walk ~15 min into Curral das Freiras village for chestnut cake and frequent buses back to Funchal. Taxi back to a parked car at Boca da Corrida takes ~30 min.',
+    },
+  },
+
+  'classic-colmeal-pico-grande': {
+    startRoadAccess: true,
+    endRoadAccess: false,
+    defaultContinuationId: null,
+    continuations: [
+      {
+        id: 'classic-colmeal-pico-grande-via-boca-corrida',
+        kind: 'trail',
+        targetHikeId: 'pr12',
+        direction: 'reverse',
+        label: 'Descend via PR 12 → Miradouro da Boca da Corrida',
+        shortLabel: 'PR 12 → Boca da Corrida',
+        badge: 'Rim Traverse',
+        extraDistanceKm: 4.6,
+        extraDurationMinutes: 120,
+        extraElevationGainM: 160,
+        extraElevationLossM: 600,
+        finalEndName: 'Miradouro da Boca da Corrida (1210 m)',
+        finalEndCoord: [32.711, -16.9869],
+        finalEndRoadAccess: true,
+        summary:
+          'Turn the summit climb into a classic valley-to-rim traverse (9.0 km total): descend from Pico Grande to Relvinha and follow PR 12 out to Boca da Corrida viewpoint (only when PR 12 is open).',
+        carAdvice:
+          'Requires a ~30 min taxi from Boca da Corrida back around into Fajã Escura if you parked in Curral das Freiras.',
+        noCarAdvice:
+          'No bus at Boca da Corrida — pre-arrange a taxi/Bolt (~30 min to Funchal) or walk 3 km down to Jardim da Serra for SIGA 96.',
+        exitBusAccess: 'none',
+        exitBusCorridor: 'central',
+        exitBusLines: ['Taxi / Bolt to Funchal (30 min)', 'Walk 3 km to Jardim da Serra (SIGA 96)'],
+        exitBusStopName: 'Miradouro da Boca da Corrida',
+        exitBusWalkMinutes: 0,
+        exitBaseBusMinutesFromFunchal: null,
+      },
+    ],
+  },
+
+  'classic-torrinhas-pico-ruivo': {
+    startRoadAccess: true,
+    endRoadAccess: false,
+    defaultContinuationId: 'classic-torrinhas-pico-ruivo-via-pr1.2',
+    endAccess: {
+      name: 'Pico Ruivo Summit (1862 m)',
+      roadAccess: false,
+      busAccess: 'none',
+      busCorridor: 'central',
+      busLines: ['No road at Pico Ruivo — exit via PR 1.2, PR 1.1, or hike back to Fajã dos Cardos'],
+      busStopName: 'No road access at summit',
+      busWalkMinutes: 0,
+      baseBusMinutesFromFunchal: null,
+      returnNotes:
+        'Pico Ruivo has no road or parking. Continue 2.8 km down PR 1.2 to Achada do Teixeira (easiest exit), descend PR 1.1 to Ilha, or hike back down through Boca das Torrinhas to Fajã dos Cardos.',
+    },
+    continuations: [
+      {
+        id: 'classic-torrinhas-pico-ruivo-via-pr1.2',
+        kind: 'trail',
+        targetHikeId: 'pr1.2',
+        direction: 'reverse',
+        label: 'Continue via PR 1.2 → Achada do Teixeira',
+        shortLabel: 'PR 1.2 → Achada do Teixeira',
+        badge: 'Classic Exit',
+        recommended: true,
+        extraDistanceKm: 2.8,
+        extraDurationMinutes: 50,
+        extraElevationGainM: 50,
+        extraElevationLossM: 320,
+        finalEndName: 'Achada do Teixeira (1592 m)',
+        finalEndCoord: [32.7652, -16.9209],
+        finalEndRoadAccess: true,
+        summary:
+          'Complete an epic 10.5 km south-to-north crossing from Nun’s Valley over Madeira’s highest summit down to the Achada do Teixeira roadhead & café.',
+        carAdvice:
+          'Recovering a car parked in Fajã dos Cardos takes a ~60 min taxi around the island — much easier done using SIGA Bus 81 to start and a taxi/bus home from Santana!',
+        noCarAdvice:
+          'Take SIGA 81 to Fajã dos Cardos in the morning; at Achada do Teixeira, grab a 15-min taxi/Bolt to Santana for SIGA 56 or 103 back to Funchal (or a pre-booked transfer).',
+        exitBusAccess: 'shuttle',
+        exitBusCorridor: 'northeast',
+        exitBusLines: [
+          'Taxi to Santana (15 min) + SIGA 56 / 103',
+          'Hiker Transfer Pickup (Achada do Teixeira → Funchal)',
+        ],
+        exitBusStopName: 'Achada do Teixeira Car Park / Santana',
+        exitBusWalkMinutes: 1,
+        exitBaseBusMinutesFromFunchal: 85,
+      },
+      {
+        id: 'classic-torrinhas-pico-ruivo-via-pr1.1',
+        kind: 'trail',
+        targetHikeId: 'pr1.1',
+        direction: 'forward',
+        label: 'Continue via PR 1.1 → Ilha Village',
+        shortLabel: 'PR 1.1 → Ilha Village',
+        badge: 'Coast-to-Coast',
+        extraDistanceKm: 8.2,
+        extraDurationMinutes: 200,
+        extraElevationGainM: 180,
+        extraElevationLossM: 1470,
+        finalEndName: 'Ilha Village (470 m)',
+        finalEndCoord: [32.8112, -16.9124],
+        finalEndRoadAccess: true,
+        summary:
+          'Monster 15.9 km island-divide traverse: climb 1,280 m from Curral das Freiras to Pico Ruivo, then plunge 1,400 m down into the remote north village of Ilha.',
+        carAdvice:
+          'Not practical with a car parked in Curral das Freiras (~70 min taxi recovery); use buses and pre-booked transfers.',
+        noCarAdvice:
+          'Pre-book a taxi/Bolt (~15 min) from Ilha church to Santana for SIGA 103 / 56 back to Funchal.',
+        exitBusAccess: 'transfer',
+        exitBusCorridor: 'northeast',
+        exitBusLines: ['Taxi to Santana (15 min)', 'SIGA 103 / 56 (Santana ↔ Funchal)'],
+        exitBusStopName: 'Ilha Church → Santana Hub',
+        exitBusWalkMinutes: 5,
+        exitBaseBusMinutesFromFunchal: 95,
+      },
+      {
+        id: 'classic-torrinhas-pico-ruivo-return-back',
+        kind: 'return-back',
+        label: 'Turn Back → Fajã dos Cardos (Curral das Freiras)',
+        shortLabel: 'Turn Back → Curral',
+        badge: 'Back to Start',
+        extraDistanceKm: 7.7,
+        extraDurationMinutes: 210,
+        extraElevationGainM: 150,
+        extraElevationLossM: 1280,
+        finalEndName: 'Fajã dos Cardos (Curral das Freiras, 620 m)',
+        finalEndCoord: [32.7426, -16.9661],
+        finalEndRoadAccess: true,
+        summary:
+          'Full 15.4 km out-and-back (the parish’s Vereda da Boca das Torrinhas route), returning straight down into Nun’s Valley — or turn around earlier at Boca das Torrinhas pass (6.8 km round-trip).',
+        carAdvice:
+          'Returns directly to your parked car in Fajã dos Cardos with zero cross-island shuttle logistics.',
+        noCarAdvice:
+          'Returns straight to Fajã dos Cardos / Curral das Freiras for frequent SIGA 81 buses back to Funchal.',
+        exitBusAccess: 'direct',
+        exitBusCorridor: 'central',
+        exitBusLines: ['SIGA 81 (Fajã dos Cardos / Curral das Freiras ↔ Funchal)'],
+        exitBusStopName: 'Fajã dos Cardos',
+        exitBusWalkMinutes: 5,
+        exitBaseBusMinutesFromFunchal: 52,
+      },
+    ],
+  },
 };
 
 /**
