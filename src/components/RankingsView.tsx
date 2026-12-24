@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowLeftRight,
+  ArrowRight,
   Bus,
   Car,
   Flame,
@@ -7,6 +9,7 @@ import {
   MapPin,
   Mountain,
   Navigation,
+  RotateCw,
   Search,
   Sparkles,
   Trophy,
@@ -26,6 +29,7 @@ import {
   formatMinutes,
   getDifficultyMeta,
   getMemberInitials,
+  getRouteFormatMeta,
   getStatusMeta,
 } from '../utils/format';
 
@@ -53,6 +57,9 @@ export function RankingsView({
   const [sortBy, setSortBy] = useState<SortOption>('spectacularity');
   const [openOnly, setOpenOnly] = useState(false);
   const [busOnly, setBusOnly] = useState(false);
+  const [routeFormatFilter, setRouteFormatFilter] = useState<
+    'all' | 'round-trip' | 'one-way'
+  >('all');
   const [favoriteFilter, setFavoriteFilter] = useState<'all' | 'any' | string>('all');
   const [search, setSearch] = useState('');
 
@@ -106,6 +113,10 @@ export function RankingsView({
       .filter((h) => {
         if (openOnly && h.status === 'closed') return false;
         if (busOnly && !travelTimes[h.id]?.bus.accessible) return false;
+        if (routeFormatFilter === 'round-trip' && h.routeFormat === 'one-way')
+          return false;
+        if (routeFormatFilter === 'one-way' && h.routeFormat !== 'one-way')
+          return false;
         if (effectiveFavoriteFilter === 'any') {
           if ((favorites[h.id]?.length ?? 0) === 0) return false;
         } else if (effectiveFavoriteFilter !== 'all') {
@@ -148,7 +159,7 @@ export function RankingsView({
             return comparePrCodes(a.prCode, b.prCode);
         }
       });
-  }, [hikes, openOnly, busOnly, effectiveFavoriteFilter, favorites, search, sortBy, travelTimes]);
+  }, [hikes, openOnly, busOnly, routeFormatFilter, effectiveFavoriteFilter, favorites, search, sortBy, travelTimes]);
 
   return (
     <div className="flex-1 overflow-y-auto bg-slate-950 p-4 sm:p-6">
@@ -323,6 +334,40 @@ export function RankingsView({
             <button
               type="button"
               onClick={() =>
+                setRouteFormatFilter((cur) =>
+                  cur === 'round-trip' ? 'all' : 'round-trip'
+                )
+              }
+              className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                routeFormatFilter === 'round-trip'
+                  ? 'bg-teal-500/20 text-teal-200 ring-1 ring-teal-500/40'
+                  : 'bg-slate-800/80 text-slate-400 hover:text-white'
+              }`}
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+              Round-Trip
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setRouteFormatFilter((cur) =>
+                  cur === 'one-way' ? 'all' : 'one-way'
+                )
+              }
+              className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                routeFormatFilter === 'one-way'
+                  ? 'bg-violet-500/20 text-violet-200 ring-1 ring-violet-400/40'
+                  : 'bg-slate-800/80 text-slate-400 hover:text-white'
+              }`}
+            >
+              <ArrowRight className="h-3.5 w-3.5" />
+              One-Way
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
                 setFavoriteFilter((cur) => (cur === 'any' ? 'all' : 'any'))
               }
               className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
@@ -424,6 +469,7 @@ export function RankingsView({
               {filteredSorted.map((hike, idx) => {
                 const statusMeta = getStatusMeta(hike.status);
                 const diffMeta = getDifficultyMeta(hike.difficultyTier);
+                const formatMeta = getRouteFormatMeta(hike.routeFormat);
                 const travel = travelTimes[hike.id];
                 const favIds = favorites[hike.id] || [];
                 const favMembers = favIds
@@ -449,8 +495,22 @@ export function RankingsView({
                           {hike.codeLabel}
                         </span>
                         <div>
-                          <div className="font-display text-sm font-bold text-white group-hover:text-emerald-300 transition-colors">
-                            {hike.name}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-display text-sm font-bold text-white group-hover:text-emerald-300 transition-colors">
+                              {hike.name}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[9px] font-semibold ${formatMeta.badgeClass}`}
+                            >
+                              {hike.routeFormat === 'loop' ? (
+                                <RotateCw className="h-2.5 w-2.5" />
+                              ) : hike.routeFormat === 'out-and-back' ? (
+                                <ArrowLeftRight className="h-2.5 w-2.5" />
+                              ) : (
+                                <ArrowRight className="h-2.5 w-2.5" />
+                              )}
+                              {formatMeta.shortLabel}
+                            </span>
                           </div>
                           <div className="text-[11px] text-slate-400">
                             {hike.region}

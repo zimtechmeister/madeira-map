@@ -2,6 +2,8 @@ export type TrailStatus = 'open' | 'restricted' | 'closed';
 export type TrailType = 'vereda' | 'levada' | 'coastal' | 'laurissilva';
 export type DifficultyTier = 'Easy' | 'Moderate' | 'Hard' | 'Expert';
 export type BusAccess = 'direct' | 'transfer' | 'shuttle' | 'none';
+export type RouteFormat = 'loop' | 'out-and-back' | 'one-way';
+export type TransportMode = 'car' | 'no-car';
 
 export interface Origin {
   id: string;
@@ -21,6 +23,49 @@ export interface DifficultyFactors {
   tunnels: boolean;
 }
 
+export interface EndpointAccess {
+  name: string;
+  roadAccess: boolean;
+  busAccess: BusAccess;
+  busCorridor: string;
+  busLines: string[];
+  busStopName: string;
+  busWalkMinutes: number;
+  baseBusMinutesFromFunchal: number | null;
+  returnNotes: string;
+}
+
+export interface TrailContinuation {
+  id: string;
+  kind: 'trail' | 'return-back';
+  targetHikeId?: string;
+  targetCodeLabel?: string | null;
+  targetName?: string | null;
+  targetStatus?: TrailStatus | null;
+  targetStatusNotice?: string | null;
+  direction?: 'forward' | 'reverse';
+  label: string;
+  shortLabel: string;
+  badge: string;
+  recommended?: boolean;
+  extraDistanceKm: number;
+  extraDurationMinutes: number;
+  extraElevationGainM: number;
+  extraElevationLossM?: number;
+  finalEndName: string;
+  finalEndCoord: [number, number];
+  finalEndRoadAccess: boolean;
+  summary: string;
+  carAdvice: string;
+  noCarAdvice: string;
+  exitBusAccess: BusAccess;
+  exitBusCorridor: string;
+  exitBusLines: string[];
+  exitBusStopName: string;
+  exitBusWalkMinutes: number;
+  exitBaseBusMinutesFromFunchal: number | null;
+}
+
 export interface Hike {
   id: string;
   prCode: string | null;
@@ -29,6 +74,14 @@ export interface Hike {
   subtitle: string;
   region: string;
   type: TrailType;
+  routeFormat: RouteFormat;
+  startRoadAccess: boolean;
+  endRoadAccess: boolean;
+  startAccessNote?: string | null;
+  approachHikeIds?: string[];
+  endAccess?: EndpointAccess | null;
+  continuations: TrailContinuation[];
+  defaultContinuationId?: string | null;
   startName: string;
   endName: string;
   start: [number, number];
@@ -109,6 +162,22 @@ export interface DrivingRoute {
   source: 'osrm' | 'estimate';
 }
 
+export interface PlanLogistics {
+  hikeId: string;
+  continuationId: string | null;
+  isRoundTrip: boolean;
+  startRoadAccess: boolean;
+  finishRoadAccess: boolean;
+  finalEndName: string;
+  finalEndCoord: [number, number];
+  outboundRoute: DrivingRoute;
+  outboundBus: BusEstimate;
+  returnToOriginRoute: DrivingRoute | null;
+  returnToOriginBus: BusEstimate | null;
+  returnToStartRoute: DrivingRoute | null;
+  returnToStartBus: BusEstimate | null;
+}
+
 export interface HikesMeta {
   counts: {
     total: number;
@@ -146,6 +215,7 @@ export interface FilterState {
   search: string;
   status: 'all' | 'open-any' | 'open' | 'closed';
   type: 'all' | TrailType;
+  routeFormat: 'all' | 'round-trip' | 'one-way';
   difficulty: 'all' | DifficultyTier;
   busOnly: boolean;
   favoriteFilter: 'all' | 'any' | string; // 'all', 'any' (anyone's fav), or a FamilyMember['id']

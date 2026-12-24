@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Bus,
+  Car,
   Compass,
   Crosshair,
   Heart,
@@ -13,7 +15,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { FamilyMember, HikesMeta, Origin } from '../types';
+import type { FamilyMember, HikesMeta, Origin, TransportMode } from '../types';
 import { formatSyncTime, getMemberInitials } from '../utils/format';
 
 interface HeaderBarProps {
@@ -22,6 +24,8 @@ interface HeaderBarProps {
   onSelectOrigin: (origin: Origin) => void;
   pickingOrigin: boolean;
   onTogglePickingOrigin: () => void;
+  transportMode: TransportMode;
+  onChangeTransportMode: (mode: TransportMode) => void;
   meta: HikesMeta | null;
   refreshing: boolean;
   onRefreshStatus: () => void;
@@ -40,6 +44,8 @@ export function HeaderBar({
   onSelectOrigin,
   pickingOrigin,
   onTogglePickingOrigin,
+  transportMode,
+  onChangeTransportMode,
   meta,
   refreshing,
   onRefreshStatus,
@@ -126,8 +132,9 @@ export function HeaderBar({
         </div>
       </div>
 
-      {/* Center: Predefined Starting Spot Picker */}
-      <div className="relative" ref={popoverRef}>
+      {/* Center: Predefined Starting Spot Picker + Transport Mode Toggle */}
+      <div className="flex items-center gap-2">
+        <div className="relative" ref={popoverRef}>
         <button
           type="button"
           onClick={() => setPopoverOpen((v) => !v)}
@@ -271,6 +278,38 @@ export function HeaderBar({
             </form>
           </div>
         )}
+        </div>
+
+        {/* Transport Mode Switcher: Rental Car vs No Car */}
+        <div
+          className="hidden md:flex items-center rounded-xl border border-slate-800 bg-slate-900/90 p-0.5"
+          title="Switch between Rental Car and No Car (Bus / Shuttle / Taxi) return planning"
+        >
+          <button
+            type="button"
+            onClick={() => onChangeTransportMode('car')}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-all ${
+              transportMode === 'car'
+                ? 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/40'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Car className="h-3.5 w-3.5" />
+            <span>Car</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeTransportMode('no-car')}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-all ${
+              transportMode === 'no-car'
+                ? 'bg-teal-500/20 text-teal-200 ring-1 ring-teal-400/40'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Bus className="h-3.5 w-3.5" />
+            <span>No Car</span>
+          </button>
+        </div>
       </div>
 
       {/* Right: Family Member Picker + Live IFCN Sync + View Toggle */}

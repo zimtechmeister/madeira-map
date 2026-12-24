@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { MADEIRA_HIKES } from './data/hikes.mjs';
+import { enrichHikeLogistics } from './data/trailLogistics.mjs';
 import {
   PRESET_ORIGINS,
   getDefaultOriginFromEnv,
@@ -11,7 +12,11 @@ import {
   estimateHubOffsetMinutes,
 } from './data/origins.mjs';
 import { getLiveIfcnStatuses, IFCN_URL } from './services/ifcnStatus.mjs';
-import { computeBatchTravelTimes, fetchDrivingRoute } from './services/routing.mjs';
+import {
+  computeBatchTravelTimes,
+  computePlanLogistics,
+  fetchDrivingRoute,
+} from './services/routing.mjs';
 import { hasCartoApiKey, handleCartoTileRequest } from './services/cartoTiles.mjs';
 import {
   getFavoritesState,
@@ -91,7 +96,7 @@ async function readJsonBody(req) {
 async function buildHikesPayload({ forceRefresh = false } = {}) {
   const ifcn = await getLiveIfcnStatuses({ force: forceRefresh });
 
-  const hikes = MADEIRA_HIKES.map((hike) => {
+  const baseHikes = MADEIRA_HIKES.map((hike) => {
     const live = hike.prCode ? ifcn.statuses.get(hike.prCode) : null;
     const geom = trailGeometries[hike.id];
     const trailSegments =
@@ -142,6 +147,12 @@ async function buildHikesPayload({ forceRefresh = false } = {}) {
       valueScore,
     };
   });
+
+  const allHikesById = new Map(baseHikes.map((h) => [h.id, h]));
+  const hikes = baseHikes.map((hike) => ({
+    ...hike,
+    ...enrichHikeLogistics(hike, { isLoop: hike.isLoop, allHikesById }),
+  }));
 
   const counts = {
     total: hikes.length,
@@ -279,6 +290,49 @@ const server = http.createServer(async (req, res) => {
       }
       const route = await fetchDrivingRoute(fromLat, fromLon, toLat, toLon);
       return sendJson(res, 200, route);
+    }
+
+    if (pathname === '/api/plan-logistics' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const lat = Number(body.origin?.lat);
+      const lon = Number(body.origin?.lon);
+      const hikeId = typeof body.hikeId === 'string' ? body.hikeId : '';
+      const continuationId =
+        typeof body.continuationId === 'string' && body.continuationId
+          ? body.continuationId
+          : null;
+
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || !hikeId) {
+        return sendJson(res, 400, { error: 'Valid origin and hikeId are required' });
+      }
+
+      const payload = await buildHikesPayload({ forceRefresh: false });
+      const hike = payload.hikes.find((h) => h.id === hikeId);
+      if (!hike) {
+        return sendJson(res, 404, { error: 'Hike not found' });
+      }
+
+      const continuation = continuationId
+        ? hike.continuations.find((c) => c.id === continuationId) ?? null
+        : null;
+
+      const origin = {
+        name: typeof body.origin?.name === 'string' ? body.origin.name : 'Selected Spot',
+        shortName:
+          typeof body.origin?.shortName === 'string'
+            ? body.origin.shortName
+            : 'Selected Spot',
+        lat,
+        lon,
+        corridor: body.origin?.corridor || inferCorridor(lat, lon),
+        busHubOffsetMin:
+          typeof body.origin?.busHubOffsetMin === 'number'
+            ? body.origin.busHubOffsetMin
+            : estimateHubOffsetMinutes(lat, lon),
+      };
+
+      const logistics = await computePlanLogistics(origin, hike, continuation);
+      return sendJson(res, 200, logistics);
     }
 
     if (pathname === '/api/favorites' && req.method === 'GET') {

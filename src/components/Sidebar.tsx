@@ -1,9 +1,13 @@
 import {
+  ArrowLeftRight,
+  ArrowRight,
   Bus,
   Car,
+  GitBranch,
   Heart,
   Mountain,
   Navigation,
+  RotateCw,
   Search,
   Sparkles,
   X,
@@ -25,6 +29,7 @@ import {
   formatMinutes,
   getDifficultyMeta,
   getMemberInitials,
+  getRouteFormatMeta,
   getStatusMeta,
 } from '../utils/format';
 
@@ -88,6 +93,7 @@ export function Sidebar({
     filters.search.trim() !== '' ||
     filters.status !== 'all' ||
     filters.type !== 'all' ||
+    filters.routeFormat !== 'all' ||
     filters.difficulty !== 'all' ||
     filters.busOnly ||
     filters.favoriteFilter !== 'all';
@@ -177,6 +183,37 @@ export function Sidebar({
           </button>
         </div>
 
+        {/* Route Format Filter Strip (Round-Trip vs One-Way) */}
+        <div className="flex items-center gap-1">
+          {[
+            { value: 'all', label: 'All Routes' },
+            { value: 'round-trip', label: 'Loop / Out & Back' },
+            { value: 'one-way', label: 'One-Way' },
+          ].map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() =>
+                onChangeFilters({
+                  ...filters,
+                  routeFormat: opt.value as FilterState['routeFormat'],
+                })
+              }
+              className={`flex-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-all ${
+                filters.routeFormat === opt.value
+                  ? opt.value === 'one-way'
+                    ? 'bg-violet-500/20 text-violet-200 ring-1 ring-violet-400/45'
+                    : opt.value === 'round-trip'
+                    ? 'bg-teal-500/20 text-teal-200 ring-1 ring-teal-400/45'
+                    : 'bg-slate-800 text-white'
+                  : 'bg-slate-900/75 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
         {/* Trail Type Chips */}
         <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
           {TYPE_OPTIONS.map((t) => (
@@ -262,6 +299,7 @@ export function Sidebar({
                     search: '',
                     status: 'all',
                     type: 'all',
+                    routeFormat: 'all',
                     difficulty: 'all',
                     busOnly: false,
                     favoriteFilter: 'all',
@@ -312,6 +350,10 @@ export function Sidebar({
             const isHovered = hike.id === hoveredHikeId;
             const statusMeta = getStatusMeta(hike.status);
             const diffMeta = getDifficultyMeta(hike.difficultyTier);
+            const formatMeta = getRouteFormatMeta(hike.routeFormat);
+            const onwardTrailsCount = (hike.continuations || []).filter(
+              (c) => c.kind === 'trail'
+            ).length;
             const travel = travelTimes[hike.id];
             const favMemberIds = favorites[hike.id] || [];
             const favMembers = favMemberIds
@@ -347,20 +389,48 @@ export function Sidebar({
                     : 'border-slate-800/80 bg-slate-900/60 hover:border-slate-700/90 hover:bg-slate-900/90'
                 }`}
               >
-                {/* Top Row: PR Badge + Status + Favorite + Spec Rank */}
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
+                {/* Top Row: PR Badge + Status + Route Format + Favorite + Spec Rank */}
+                <div className="mb-1.5 flex items-center justify-between gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1 min-w-0">
                     <span className="shrink-0 rounded-md bg-slate-800 px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-slate-100 ring-1 ring-slate-700">
                       {hike.codeLabel}
                     </span>
                     <span
-                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusMeta.badgeClass}`}
+                      className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${statusMeta.badgeClass}`}
                     >
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`}
                       />
                       {statusMeta.shortLabel}
                     </span>
+                    <span
+                      title={
+                        hike.routeFormat === 'one-way'
+                          ? !hike.endRoadAccess
+                            ? 'One-way trail — finish has no road; choose an onward exit or turn back'
+                            : 'One-way point-to-point trail — plan return transport'
+                          : formatMeta.label
+                      }
+                      className={`inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${formatMeta.badgeClass}`}
+                    >
+                      {hike.routeFormat === 'loop' ? (
+                        <RotateCw className="h-2.5 w-2.5" />
+                      ) : hike.routeFormat === 'out-and-back' ? (
+                        <ArrowLeftRight className="h-2.5 w-2.5" />
+                      ) : (
+                        <ArrowRight className="h-2.5 w-2.5" />
+                      )}
+                      {formatMeta.shortLabel}
+                    </span>
+                    {onwardTrailsCount > 0 && (
+                      <span
+                        title={`${onwardTrailsCount} onward connecting trail${onwardTrailsCount > 1 ? 's' : ''} available`}
+                        className="inline-flex items-center gap-0.5 rounded-full border border-fuchsia-400/35 bg-fuchsia-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-fuchsia-200"
+                      >
+                        <GitBranch className="h-2.5 w-2.5" />
+                        +{onwardTrailsCount}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">

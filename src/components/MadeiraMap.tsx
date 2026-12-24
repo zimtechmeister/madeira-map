@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { Crosshair, Layers, LocateFixed, X } from 'lucide-react';
 import type {
-  DrivingRoute,
   FamilyMember,
   FavoritesMap,
   Hike,
   HikeTravelTime,
   Origin,
+  PlanLogistics,
+  TrailContinuation,
+  TransportMode,
 } from '../types';
 import { formatMinutes, getStatusMeta } from '../utils/format';
 
@@ -73,12 +75,15 @@ const MADEIRA_DEFAULT_ZOOM = 11;
 
 interface MadeiraMapProps {
   hikes: Hike[];
+  allHikes: Hike[];
   origin: Origin;
   cartoEnabled: boolean;
   travelTimes: Record<string, HikeTravelTime>;
   selectedHike: Hike | null;
+  activeContinuation: TrailContinuation | null;
   hoveredHikeId: string | null;
-  drivingRoute: DrivingRoute | null;
+  planLogistics: PlanLogistics | null;
+  transportMode: TransportMode;
   showDrivingRoute: boolean;
   pickingOrigin: boolean;
   members: FamilyMember[];
@@ -133,12 +138,15 @@ function getTrailColors(status: Hike['status'], isDarkBase: boolean) {
 
 export function MadeiraMap({
   hikes,
+  allHikes,
   origin,
   cartoEnabled,
   travelTimes,
   selectedHike,
+  activeContinuation,
   hoveredHikeId,
-  drivingRoute,
+  planLogistics,
+  transportMode,
   showDrivingRoute,
   pickingOrigin,
   members,
@@ -399,19 +407,32 @@ export function MadeiraMap({
         hitLine.on('mouseout', () => onHoverHike(null));
         hitLine.addTo(trailsGroup);
 
-        // Endpoint Finish / Turnaround badge for selected non-loop hikes
+        // Endpoint Finish / Turnaround / Junction badge for selected non-loop hikes
         if (isSelected && !hike.isLoop && approxMeters(startCoord, endCoord) > 120) {
-          const endLabel = hike.isOutAndBack ? 'Turnaround' : 'Finish';
-          const endGlyph = hike.isOutAndBack ? '↺' : 'F';
+          const isChained = activeContinuation?.kind === 'trail';
+          const isTurnBack =
+            activeContinuation?.kind === 'return-back' ||
+            (hike.routeFormat === 'out-and-back' && !isChained);
+          const endLabel = isChained
+            ? 'Trail Junction'
+            : isTurnBack
+            ? 'Turnaround'
+            : 'Finish';
+          const endGlyph = isChained ? 'J' : isTurnBack ? '↺' : 'F';
+          const endBg = isChained ? '#8b5cf6' : colors.selected;
           const endIcon = L.divIcon({
             className: 'trail-end-container',
-            html: `<div class="trail-end-badge" style="background:${colors.selected}">${endGlyph}</div>`,
+            html: `<div class="trail-end-badge" style="background:${endBg}">${endGlyph}</div>`,
             iconSize: [22, 22],
             iconAnchor: [11, 11],
           });
-          L.marker(endCoord, { icon: endIcon, zIndexOffset: 920 })
+          L.marker(endCoord, { icon: endIcon, zIndexOffset: 925 })
             .bindTooltip(
-              `<div class="text-[11px] font-semibold text-emerald-300">${endLabel}</div><div class="text-xs text-white">${escapeHtml(hike.endName)}</div>`,
+              `<div class="text-[11px] font-semibold ${
+                isChained ? 'text-violet-300' : 'text-emerald-300'
+              }">${endLabel}</div><div class="text-xs text-white">${escapeHtml(
+                hike.endName
+              )}</div>`,
               { direction: 'top', offset: [0, -12], className: 'madeira-tooltip' }
             )
             .addTo(trailsGroup);
@@ -427,10 +448,13 @@ export function MadeiraMap({
         .map((id) => members.find((m) => m.id === id)?.name)
         .filter((n): n is string => Boolean(n));
       const isFavorited = favNames.length > 0;
+      const isContinuationTarget =
+        activeContinuation?.kind === 'trail' &&
+        activeContinuation.targetHikeId === hike.id;
       const classes = [
         'trail-pin',
         isSelected ? 'trail-pin-selected' : '',
-        hasSelection && !isSelected ? 'trail-pin-dimmed' : '',
+        hasSelection && !isSelected && !isContinuationTarget ? 'trail-pin-dimmed' : '',
         isTop && hike.prCode ? 'trail-pin-top' : '',
         isFavorited ? 'trail-pin-fav' : '',
       ]
@@ -444,13 +468,29 @@ export function MadeiraMap({
       const icon = L.divIcon({
         className: 'trail-pin-container',
         html: `<div class="${classes}" style="background:${statusMeta.markerBg};border-color:${
-          isSelected ? '#ffffff' : isFavorited ? '#fda4af' : isClassic ? '#fde68a' : statusMeta.markerBorder
+          isSelected
+            ? '#ffffff'
+            : isContinuationTarget
+            ? '#c4b5fd'
+            : isFavorited
+            ? '#fda4af'
+            : isClassic
+            ? '#fde68a'
+            : statusMeta.markerBorder
         };${isClassic ? 'padding:3px 7px;' : ''}">${pinText}${favBadgeHtml}</div>`,
         iconSize: isClassic ? [26, 24] : [52, 24],
         iconAnchor: isClassic ? [13, 12] : [26, 12],
       });
 
-      const baseZ = isSelected ? 950 : isFavorited ? 500 : isTop ? 300 : 100;
+      const baseZ = isSelected
+        ? 950
+        : isContinuationTarget
+        ? 910
+        : isFavorited
+        ? 500
+        : isTop
+        ? 300
+        : 100;
       const marker = L.marker(startCoord, {
         icon,
         zIndexOffset: baseZ,
@@ -496,9 +536,84 @@ export function MadeiraMap({
       marker.addTo(markersGroup);
       markerByIdRef.current.set(hike.id, { marker, baseZ });
     }
+
+    // Highlight active onward continuation trail (e.g. PR 1.2 / PR 1.1 / PR 1.3 from Pico Ruivo)
+    if (
+      selectedHike &&
+      activeContinuation?.kind === 'trail' &&
+      activeContinuation.targetHikeId
+    ) {
+      const targetHike = allHikes.find(
+        (h) => h.id === activeContinuation.targetHikeId
+      );
+      if (targetHike) {
+        const contSegments = getHikeSegments(targetHike);
+        const contClosed = targetHike.status === 'closed';
+        const contColor = contClosed
+          ? isDarkBase
+            ? '#fb7185'
+            : '#e11d48'
+          : isDarkBase
+          ? '#c084fc'
+          : '#7c3aed';
+        const contGlow = contClosed ? '#f43f5e' : '#a855f7';
+        const contDash = contClosed ? '8, 7' : undefined;
+
+        if (contSegments.length > 0) {
+          L.polyline(contSegments, {
+            color: contGlow,
+            weight: selectedWeight + 9,
+            opacity: isDarkBase ? 0.3 : 0.22,
+            lineCap: 'round',
+            lineJoin: 'round',
+            interactive: false,
+          }).addTo(trailsGroup);
+
+          L.polyline(contSegments, {
+            color: casingColor,
+            weight: selectedWeight + 3.6,
+            opacity: 0.95,
+            lineCap: 'round',
+            lineJoin: 'round',
+            interactive: false,
+          }).addTo(trailsGroup);
+
+          L.polyline(contSegments, {
+            color: contColor,
+            weight: selectedWeight - 0.3,
+            opacity: 1,
+            dashArray: contDash,
+            lineCap: 'round',
+            lineJoin: 'round',
+            interactive: false,
+          }).addTo(trailsGroup);
+        }
+
+        // Final exit marker at end of chained traverse
+        const exitCoord = activeContinuation.finalEndCoord;
+        const exitIcon = L.divIcon({
+          className: 'trail-end-container',
+          html: `<div class="trail-end-badge" style="background:${contColor}">F</div>`,
+          iconSize: [24, 24],
+          iconAnchor: [12, 12],
+        });
+        L.marker(exitCoord, { icon: exitIcon, zIndexOffset: 940 })
+          .bindTooltip(
+            `<div class="text-[11px] font-semibold text-violet-300">Planned Exit (${escapeHtml(
+              activeContinuation.targetCodeLabel || 'Onward'
+            )})</div><div class="text-xs text-white">${escapeHtml(
+              activeContinuation.finalEndName
+            )}</div>`,
+            { direction: 'top', offset: [0, -12], className: 'madeira-tooltip' }
+          )
+          .addTo(trailsGroup);
+      }
+    }
   }, [
     hikes,
+    allHikes,
     selectedHike,
+    activeContinuation,
     travelTimes,
     members,
     favorites,
@@ -563,46 +678,119 @@ export function MadeiraMap({
     }).addTo(hoverGroup);
   }, [hoveredHikeId, hikes, selectedHike, baseLayer, cartoEnabled, zoom]);
 
-  // Render Driving Route from Home Base to Selected Hike
+  // Render Outbound & Return Road Routes for Selected Hike + Active Continuation
   useEffect(() => {
     const group = routeLayerRef.current;
     if (!group) return;
     group.clearLayers();
 
-    if (!selectedHike || !drivingRoute || !showDrivingRoute) return;
-
-    const latLngs: [number, number][] = drivingRoute.geometry.coordinates.map(
-      ([lon, lat]) => [lat, lon]
-    );
+    if (!selectedHike || !planLogistics || !showDrivingRoute) return;
 
     const isDarkBase = baseLayer === 'satellite' || baseLayer === 'dark';
+    const casingColor = isDarkBase ? '#090d16' : '#ffffff';
 
-    // Contrasting outer casing
-    L.polyline(latLngs, {
-      color: isDarkBase ? '#090d16' : '#ffffff',
-      weight: 6.5,
-      opacity: 0.7,
-      lineCap: 'round',
-      lineJoin: 'round',
-      interactive: false,
-    }).addTo(group);
+    // 1. Outbound route (Home Base -> Trail Start)
+    const outbound = planLogistics.outboundRoute;
+    if (outbound?.geometry?.coordinates?.length >= 2) {
+      const latLngs: [number, number][] = outbound.geometry.coordinates.map(
+        ([lon, lat]) => [lat, lon]
+      );
 
-    // Dashed crisp driving route line
-    L.polyline(latLngs, {
-      color: isDarkBase ? '#38bdf8' : '#0284c7',
-      weight: 3.5,
-      opacity: 0.92,
-      dashArray: '8, 7',
-      lineCap: 'round',
-      lineJoin: 'round',
-      interactive: false,
-    }).addTo(group);
-  }, [selectedHike, drivingRoute, showDrivingRoute, baseLayer]);
+      L.polyline(latLngs, {
+        color: casingColor,
+        weight: 6.5,
+        opacity: 0.7,
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: false,
+      }).addTo(group);
 
-  // Smoothly frame the selected hike, accounting for the open detail drawer
+      L.polyline(latLngs, {
+        color: isDarkBase ? '#38bdf8' : '#0284c7',
+        weight: 3.5,
+        opacity: 0.92,
+        dashArray: '8, 7',
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: true,
+      })
+        .bindTooltip(
+          `<div class="text-[11px] font-semibold text-sky-300">Outbound to Start</div><div class="text-xs text-white">${formatMinutes(
+            outbound.durationMin
+          )} · ${outbound.distanceKm} km</div>`,
+          { sticky: true, direction: 'top', offset: [0, -8], className: 'madeira-tooltip' }
+        )
+        .addTo(group);
+    }
+
+    // 2. Return route for one-way hikes (adapts to Car vs No-Car mode!)
+    if (!planLogistics.isRoundTrip) {
+      const returnRoute =
+        transportMode === 'car'
+          ? planLogistics.returnToStartRoute
+          : planLogistics.returnToOriginRoute;
+
+      if (
+        returnRoute &&
+        returnRoute.geometry &&
+        returnRoute.geometry.coordinates.length >= 2
+      ) {
+        const retLatLngs: [number, number][] = returnRoute.geometry.coordinates.map(
+          ([lon, lat]) => [lat, lon]
+        );
+        const retColor =
+          transportMode === 'car'
+            ? isDarkBase
+              ? '#fb923c'
+              : '#ea580c'
+            : isDarkBase
+            ? '#c084fc'
+            : '#7c3aed';
+        const retLabel =
+          transportMode === 'car'
+            ? 'Car Recovery (Finish → Parked Car)'
+            : 'Return Home (Finish → Your Spot)';
+
+        L.polyline(retLatLngs, {
+          color: casingColor,
+          weight: 6,
+          opacity: 0.65,
+          lineCap: 'round',
+          lineJoin: 'round',
+          interactive: false,
+        }).addTo(group);
+
+        L.polyline(retLatLngs, {
+          color: retColor,
+          weight: 3.2,
+          opacity: 0.9,
+          dashArray: '4, 7',
+          lineCap: 'round',
+          lineJoin: 'round',
+          interactive: true,
+        })
+          .bindTooltip(
+            `<div class="text-[11px] font-semibold ${
+              transportMode === 'car' ? 'text-amber-300' : 'text-violet-300'
+            }">${retLabel}</div><div class="text-xs text-white">${formatMinutes(
+              returnRoute.durationMin
+            )} · ${returnRoute.distanceKm} km</div>`,
+            { sticky: true, direction: 'top', offset: [0, -8], className: 'madeira-tooltip' }
+          )
+          .addTo(group);
+      }
+    }
+  }, [selectedHike, planLogistics, transportMode, showDrivingRoute, baseLayer]);
+
+  // Smoothly frame the selected hike + active continuation, accounting for the open detail drawer
   const selectedHikeId = selectedHike?.id ?? null;
+  const activeContinuationId = activeContinuation?.id ?? null;
   const selectedHikeRef = useRef<Hike | null>(selectedHike);
   selectedHikeRef.current = selectedHike;
+  const activeContinuationRef = useRef<TrailContinuation | null>(activeContinuation);
+  activeContinuationRef.current = activeContinuation;
+  const allHikesRef = useRef<Hike[]>(allHikes);
+  allHikesRef.current = allHikes;
 
   useEffect(() => {
     const map = mapRef.current;
@@ -615,14 +803,28 @@ export function MadeiraMap({
       getTrailEnd(hike),
       ...segments.flat(),
     ];
+
+    const cont = activeContinuationRef.current;
+    if (cont?.kind === 'trail' && cont.targetHikeId) {
+      const target = allHikesRef.current.find((h) => h.id === cont.targetHikeId);
+      if (target) {
+        allPts.push(
+          getTrailStart(target),
+          getTrailEnd(target),
+          ...getHikeSegments(target).flat()
+        );
+      }
+      allPts.push(cont.finalEndCoord);
+    }
+
     const bounds = L.latLngBounds(allPts);
 
     const mapWidth = map.getSize().x;
     const drawerWidth =
       typeof window !== 'undefined' && window.innerWidth >= 1024
-        ? 460
+        ? 475
         : typeof window !== 'undefined' && window.innerWidth >= 640
-        ? 440
+        ? 450
         : 0;
     const rightPad = Math.min(drawerWidth, Math.floor(mapWidth * 0.45));
 
@@ -632,7 +834,7 @@ export function MadeiraMap({
       maxZoom: 15,
       duration: 0.75,
     });
-  }, [selectedHikeId]);
+  }, [selectedHikeId, activeContinuationId]);
 
   function resetIslandView() {
     mapRef.current?.flyTo(MADEIRA_CENTER, MADEIRA_DEFAULT_ZOOM, {
@@ -662,7 +864,7 @@ export function MadeiraMap({
       {/* Top-Right Floating Map Controls */}
       <div
         className={`absolute top-3 z-10 flex flex-col items-end gap-2 transition-all duration-200 ${
-          selectedHike ? 'right-3 sm:right-[452px] lg:right-[472px]' : 'right-3'
+          selectedHike ? 'right-3 sm:right-[462px] lg:right-[487px]' : 'right-3'
         }`}
       >
         <div className="flex items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-950/88 p-1 shadow-xl backdrop-blur-xl">
@@ -694,7 +896,7 @@ export function MadeiraMap({
       </div>
 
       {/* Bottom-Left Compact Legend */}
-      <div className="pointer-events-none absolute bottom-3 left-3 z-10 hidden sm:flex items-center gap-3 rounded-xl border border-slate-800/90 bg-slate-950/85 px-3 py-1.5 text-[11px] text-slate-300 shadow-xl backdrop-blur-xl">
+      <div className="pointer-events-none absolute bottom-3 left-3 z-10 hidden sm:flex flex-wrap items-center gap-3 rounded-xl border border-slate-800/90 bg-slate-950/85 px-3 py-1.5 text-[11px] text-slate-300 shadow-xl backdrop-blur-xl">
         <span className="flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-emerald-300/60" />
           Open
@@ -707,13 +909,37 @@ export function MadeiraMap({
           <span className="h-2.5 w-2.5 rounded-full bg-rose-600 ring-2 ring-rose-300/60" />
           Closed
         </span>
+        {activeContinuation?.kind === 'trail' && (
+          <>
+            <span className="text-slate-600">|</span>
+            <span className="flex items-center gap-1.5 text-violet-300">
+              <span className="h-2.5 w-2.5 rounded-full bg-violet-500 ring-2 ring-violet-300/60" />
+              Onward Leg
+            </span>
+          </>
+        )}
+        {selectedHike && planLogistics && !planLogistics.isRoundTrip && showDrivingRoute && (
+          <>
+            <span className="text-slate-600">|</span>
+            <span
+              className={`flex items-center gap-1.5 ${
+                transportMode === 'car' ? 'text-amber-300' : 'text-violet-300'
+              }`}
+            >
+              <span
+                className={`h-0.5 w-4 border-t-2 border-dashed ${
+                  transportMode === 'car' ? 'border-amber-400' : 'border-violet-400'
+                }`}
+              />
+              {transportMode === 'car' ? 'Car Recovery' : 'Return Route'}
+            </span>
+          </>
+        )}
         <span className="text-slate-600">|</span>
         <span className="flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-full bg-sky-400 ring-2 ring-white/80" />
           Your Spot
         </span>
-        <span className="text-slate-600">|</span>
-        <span className="text-amber-300">★ Top Rated</span>
       </div>
     </div>
   );

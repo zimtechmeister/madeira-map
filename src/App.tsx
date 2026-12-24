@@ -6,7 +6,6 @@ import { HikeDetailDrawer } from './components/HikeDetailDrawer';
 import { RankingsView } from './components/RankingsView';
 import { MemberPickerModal } from './components/MemberPickerModal';
 import type {
-  DrivingRoute,
   FamilyMember,
   FavoritesMap,
   FilterState,
@@ -14,11 +13,14 @@ import type {
   HikesMeta,
   HikeTravelTime,
   Origin,
+  PlanLogistics,
   SortOption,
+  TransportMode,
 } from './types';
 import { comparePrCodes } from './utils/format';
 
 const ORIGIN_STORAGE_KEY = 'madeira-trails:origin:v2';
+const TRANSPORT_STORAGE_KEY = 'madeira-trails:transport-mode:v1';
 const ACTIVE_MEMBER_STORAGE_KEY = 'madeira-trails:active-member:v1';
 const MEMBER_PROMPT_DISMISSED_KEY = 'madeira-trails:member-prompt-dismissed:v1';
 
@@ -37,6 +39,15 @@ export function App() {
   const [meta, setMeta] = useState<HikesMeta | null>(null);
   const [presets, setPresets] = useState<Origin[]>([FALLBACK_ORIGIN]);
   const [origin, setOrigin] = useState<Origin>(FALLBACK_ORIGIN);
+  const [transportMode, setTransportMode] = useState<TransportMode>(() => {
+    try {
+      const saved = localStorage.getItem(TRANSPORT_STORAGE_KEY);
+      if (saved === 'car' || saved === 'no-car') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'car';
+  });
   const [cartoEnabled, setCartoEnabled] = useState(false);
   const [travelTimes, setTravelTimes] = useState<Record<string, HikeTravelTime>>({});
   const [loadingHikes, setLoadingHikes] = useState(true);
@@ -55,10 +66,13 @@ export function App() {
   const [pickingOrigin, setPickingOrigin] = useState(false);
 
   const [selectedHikeId, setSelectedHikeId] = useState<string | null>(null);
+  const [selectedContinuationId, setSelectedContinuationId] = useState<string | null>(
+    null
+  );
   const [hoveredHikeId, setHoveredHikeId] = useState<string | null>(null);
 
-  const [drivingRoute, setDrivingRoute] = useState<DrivingRoute | null>(null);
-  const [loadingRoute, setLoadingRoute] = useState(false);
+  const [planLogistics, setPlanLogistics] = useState<PlanLogistics | null>(null);
+  const [loadingLogistics, setLoadingLogistics] = useState(false);
   const [showDrivingRoute, setShowDrivingRoute] = useState(true);
 
   const [sortBy, setSortBy] = useState<SortOption>('spectacularity');
@@ -66,10 +80,20 @@ export function App() {
     search: '',
     status: 'all',
     type: 'all',
+    routeFormat: 'all',
     difficulty: 'all',
     busOnly: false,
     favoriteFilter: 'all',
   });
+
+  const handleChangeTransportMode = useCallback((mode: TransportMode) => {
+    setTransportMode(mode);
+    try {
+      localStorage.setItem(TRANSPORT_STORAGE_KEY, mode);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const applyServerFavoritesState = useCallback(
     (nextMembers: FamilyMember[], nextFavorites: FavoritesMap) => {
@@ -261,6 +285,14 @@ export function App() {
     [hikes, selectedHikeId]
   );
 
+  const activeContinuation = useMemo(() => {
+    if (!selectedHike || !selectedContinuationId) return null;
+    return (
+      selectedHike.continuations.find((c) => c.id === selectedContinuationId) ??
+      null
+    );
+  }, [selectedHike, selectedContinuationId]);
+
   const activeMember = useMemo(
     () => members.find((m) => m.id === activeMemberId) ?? null,
     [members, activeMemberId]
@@ -275,38 +307,49 @@ export function App() {
     return count;
   }, [favorites, activeMemberId]);
 
-  // Fetch exact driving route polyline for selected hike
+  // Fetch multi-leg plan logistics (outbound + return home + return-to-car) whenever hike, continuation, or origin changes
   useEffect(() => {
     if (!selectedHike) {
-      setDrivingRoute(null);
+      setPlanLogistics(null);
       return;
     }
     let active = true;
-    async function loadRoute() {
+    async function loadPlanLogistics() {
       if (!selectedHike) return;
-      setLoadingRoute(true);
+      setLoadingLogistics(true);
       try {
-        const params = new URLSearchParams({
-          fromLat: String(origin.lat),
-          fromLon: String(origin.lon),
-          toLat: String(selectedHike.start[0]),
-          toLon: String(selectedHike.start[1]),
+        const res = await fetch('/api/plan-logistics', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            origin,
+            hikeId: selectedHike.id,
+            continuationId: selectedContinuationId,
+          }),
         });
-        const res = await fetch(`/api/route?${params.toString()}`);
         if (!res.ok) return;
-        const data: DrivingRoute = await res.json();
-        if (active) setDrivingRoute(data);
+        const data: PlanLogistics = await res.json();
+        if (active) setPlanLogistics(data);
       } catch {
         // keep previous/fallback
       } finally {
-        if (active) setLoadingRoute(false);
+        if (active) setLoadingLogistics(false);
       }
     }
-    loadRoute();
+    loadPlanLogistics();
     return () => {
       active = false;
     };
-  }, [selectedHike, origin.lat, origin.lon]);
+  }, [selectedHike, selectedContinuationId, origin]);
+
+  const activePlanLogistics = useMemo(() => {
+    if (!planLogistics || !selectedHike) return null;
+    if (planLogistics.hikeId !== selectedHike.id) return null;
+    if ((planLogistics.continuationId ?? null) !== (selectedContinuationId ?? null)) {
+      return null;
+    }
+    return planLogistics;
+  }, [planLogistics, selectedHike, selectedContinuationId]);
 
   const handleSelectOrigin = useCallback((next: Origin) => {
     setOrigin(next);
@@ -347,7 +390,6 @@ export function App() {
 
   const applyToggleFavorite = useCallback(
     async (hikeId: string, memberId: string) => {
-      // Optimistic toggle for crisp UX
       setFavorites((prev) => {
         const cur = prev[hikeId] || [];
         const exists = cur.includes(memberId);
@@ -455,11 +497,13 @@ export function App() {
 
   const handleSelectHike = useCallback((hike: Hike) => {
     setSelectedHikeId(hike.id);
+    setSelectedContinuationId(hike.defaultContinuationId ?? null);
     setSidebarOpen(false);
   }, []);
 
   const handleOpenOnMap = useCallback((hike: Hike) => {
     setSelectedHikeId(hike.id);
+    setSelectedContinuationId(hike.defaultContinuationId ?? null);
     setViewMode('map');
   }, []);
 
@@ -472,6 +516,10 @@ export function App() {
         if (filters.status === 'open' && h.status !== 'open') return false;
         if (filters.status === 'closed' && h.status !== 'closed') return false;
         if (filters.type !== 'all' && h.type !== filters.type) return false;
+        if (filters.routeFormat === 'round-trip' && h.routeFormat === 'one-way')
+          return false;
+        if (filters.routeFormat === 'one-way' && h.routeFormat !== 'one-way')
+          return false;
         if (filters.difficulty !== 'all' && h.difficultyTier !== filters.difficulty)
           return false;
         if (filters.busOnly && !travelTimes[h.id]?.bus.accessible) return false;
@@ -529,6 +577,8 @@ export function App() {
         onSelectOrigin={handleSelectOrigin}
         pickingOrigin={pickingOrigin}
         onTogglePickingOrigin={() => setPickingOrigin((v) => !v)}
+        transportMode={transportMode}
+        onChangeTransportMode={handleChangeTransportMode}
         meta={meta}
         refreshing={refreshingStatus}
         onRefreshStatus={handleRefreshStatus}
@@ -597,12 +647,15 @@ export function App() {
 
           <MadeiraMap
             hikes={filteredHikes}
+            allHikes={hikes}
             origin={origin}
             cartoEnabled={cartoEnabled}
             travelTimes={travelTimes}
             selectedHike={selectedHike}
+            activeContinuation={activeContinuation}
             hoveredHikeId={hoveredHikeId}
-            drivingRoute={drivingRoute}
+            planLogistics={activePlanLogistics}
+            transportMode={transportMode}
             showDrivingRoute={showDrivingRoute}
             pickingOrigin={pickingOrigin}
             members={members}
@@ -615,15 +668,24 @@ export function App() {
 
           <HikeDetailDrawer
             hike={selectedHike}
+            allHikes={hikes}
             totalHikes={hikes.length}
             origin={origin}
+            transportMode={transportMode}
+            onChangeTransportMode={handleChangeTransportMode}
+            selectedContinuationId={selectedContinuationId}
+            onSelectContinuation={setSelectedContinuationId}
+            onSelectHike={handleSelectHike}
             travelTime={selectedHike ? travelTimes[selectedHike.id] ?? null : null}
-            drivingRoute={drivingRoute}
-            loadingRoute={loadingRoute}
+            planLogistics={activePlanLogistics}
+            loadingLogistics={loadingLogistics}
             showDrivingRoute={showDrivingRoute}
             onToggleDrivingRoute={() => setShowDrivingRoute((v) => !v)}
             meta={meta}
-            onClose={() => setSelectedHikeId(null)}
+            onClose={() => {
+              setSelectedHikeId(null);
+              setSelectedContinuationId(null);
+            }}
             members={members}
             favoritedByMemberIds={
               selectedHike ? favorites[selectedHike.id] || [] : []

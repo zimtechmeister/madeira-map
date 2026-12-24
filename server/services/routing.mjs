@@ -34,33 +34,33 @@ function fallbackCarEstimate(originLat, originLon, destLat, destLon) {
 }
 
 /**
- * Compute bus / public transit estimate from any origin on Madeira to a hike trailhead.
+ * Generalized bus / public transit estimate between an origin and any trailhead / exit point on Madeira.
  */
-export function computeBusEstimate(origin, hike, carEstimate) {
+export function computePointBusEstimate(origin, point, carEstimate) {
   const originCorridor = origin.corridor || inferCorridor(origin.lat, origin.lon);
   const hubOffset =
     typeof origin.busHubOffsetMin === 'number'
       ? origin.busHubOffsetMin
       : estimateHubOffsetMinutes(origin.lat, origin.lon);
 
-  const straightKm = haversineKm(origin.lat, origin.lon, hike.start[0], hike.start[1]);
+  const straightKm = haversineKm(origin.lat, origin.lon, point.coord[0], point.coord[1]);
   const roadKm = carEstimate?.distanceKm ?? Math.max(0.5, straightKm * 1.48);
 
-  if (hike.busAccess === 'none') {
+  if (point.busAccess === 'none') {
     return {
       accessible: false,
       mode: 'none',
       durationMin: null,
-      lines: hike.busLines,
-      stopName: hike.busStopName,
-      walkMin: hike.busWalkMinutes,
+      lines: point.busLines || ['No direct public bus'],
+      stopName: point.busStopName || point.name,
+      walkMin: point.busWalkMinutes || 0,
       transfers: null,
       summary: 'No direct public bus',
-      detail: hike.busNotes,
+      detail: point.notes || 'No regular public bus serves this trailhead.',
     };
   }
 
-  // If trailhead is within walking distance of origin
+  // Within walking distance of origin
   if (straightKm < 1.2) {
     const walkMin = Math.max(5, Math.round(straightKm * 18));
     return {
@@ -68,44 +68,44 @@ export function computeBusEstimate(origin, hike, carEstimate) {
       mode: 'walk',
       durationMin: walkMin,
       lines: ['Walk from your spot'],
-      stopName: hike.startName,
+      stopName: point.name,
       walkMin,
       transfers: 0,
       summary: `${walkMin} min walk`,
-      detail: 'Trailhead is right near your selected starting spot.',
+      detail: 'Within walking distance of your selected starting spot.',
     };
   }
 
-  // If shuttle-based (e.g. Pico do Areeiro shuttle from Funchal)
-  if (hike.busAccess === 'shuttle') {
-    const fromFunchal = hike.baseBusMinutesFromFunchal ?? 45;
+  // Shuttle-based (e.g. Pico do Areeiro or Achada do Teixeira transfers)
+  if (point.busAccess === 'shuttle') {
+    const fromFunchal = point.baseBusMinutesFromFunchal ?? 45;
     if (originCorridor === 'funchal') {
       const total = fromFunchal + hubOffset;
       return {
         accessible: true,
         mode: 'shuttle',
         durationMin: total,
-        lines: hike.busLines,
-        stopName: hike.busStopName,
-        walkMin: hike.busWalkMinutes,
+        lines: point.busLines,
+        stopName: point.busStopName,
+        walkMin: point.busWalkMinutes || 0,
         transfers: hubOffset > 0 ? 1 : 0,
         summary: `~${total} min (Shuttle/Transfer)`,
-        detail: hike.busNotes,
+        detail: point.notes,
       };
     }
 
-    if (originCorridor === hike.busCorridor) {
+    if (originCorridor === point.busCorridor) {
       const localTransit = Math.max(15, Math.round((carEstimate?.durationMin ?? 20) * 1.45 + 8));
       return {
         accessible: true,
         mode: 'shuttle',
         durationMin: localTransit,
-        lines: hike.busLines,
-        stopName: hike.busStopName,
-        walkMin: hike.busWalkMinutes,
+        lines: point.busLines,
+        stopName: point.busStopName,
+        walkMin: point.busWalkMinutes || 0,
         transfers: 1,
         summary: `~${localTransit} min (Local bus + taxi)`,
-        detail: hike.busNotes,
+        detail: point.notes,
       };
     }
 
@@ -114,49 +114,49 @@ export function computeBusEstimate(origin, hike, carEstimate) {
       accessible: true,
       mode: 'shuttle',
       durationMin: total,
-      lines: hike.busLines,
-      stopName: hike.busStopName,
-      walkMin: hike.busWalkMinutes,
+      lines: point.busLines,
+      stopName: point.busStopName,
+      walkMin: point.busWalkMinutes || 0,
       transfers: 1,
       summary: `~${total} min (via Funchal + shuttle)`,
-      detail: `${hike.busNotes} From ${origin.shortName || origin.name}, allow ~${hubOffset} min to reach Funchal first.`,
+      detail: `${point.notes} From ${origin.shortName || origin.name}, allow ~${hubOffset} min to reach Funchal first.`,
     };
   }
 
   // Direct or transfer public SIGA bus
-  const baseFromFunchal = hike.baseBusMinutesFromFunchal ?? Math.round(roadKm * 2.1 + 15);
-  const walkMin = hike.busWalkMinutes || 0;
+  const baseFromFunchal = point.baseBusMinutesFromFunchal ?? Math.round(roadKm * 2.1 + 15);
+  const walkMin = point.busWalkMinutes || 0;
 
   if (originCorridor === 'funchal') {
     const total = baseFromFunchal + hubOffset + walkMin;
-    const transfers = (hubOffset > 5 ? 1 : 0) + (hike.busAccess === 'transfer' ? 1 : 0);
+    const transfers = (hubOffset > 5 ? 1 : 0) + (point.busAccess === 'transfer' ? 1 : 0);
     return {
       accessible: true,
-      mode: hike.busAccess,
+      mode: point.busAccess,
       durationMin: total,
-      lines: hike.busLines,
-      stopName: hike.busStopName,
+      lines: point.busLines,
+      stopName: point.busStopName,
       walkMin,
       transfers,
       summary: `~${total} min`,
-      detail: hike.busNotes,
+      detail: point.notes,
     };
   }
 
-  // Same corridor as trailhead -> direct regional bus estimate instead of backtracking to Funchal
-  if (originCorridor === hike.busCorridor) {
+  // Same corridor -> direct regional bus estimate instead of backtracking to Funchal
+  if (originCorridor === point.busCorridor) {
     const corridorRide = Math.max(10, Math.round((roadKm / 30) * 60 + 6));
-    const total = corridorRide + walkMin + (hike.busAccess === 'transfer' ? 10 : 0);
+    const total = corridorRide + walkMin + (point.busAccess === 'transfer' ? 10 : 0);
     return {
       accessible: true,
-      mode: hike.busAccess,
+      mode: point.busAccess,
       durationMin: total,
-      lines: hike.busLines,
-      stopName: hike.busStopName,
+      lines: point.busLines,
+      stopName: point.busStopName,
       walkMin,
-      transfers: hike.busAccess === 'transfer' ? 1 : 0,
+      transfers: point.busAccess === 'transfer' ? 1 : 0,
       summary: `~${total} min (Regional corridor)`,
-      detail: `Direct along the ${originCorridor} bus corridor without returning to Funchal. ${hike.busNotes}`,
+      detail: `Direct along the ${originCorridor} bus corridor without returning to Funchal. ${point.notes}`,
     };
   }
 
@@ -167,12 +167,112 @@ export function computeBusEstimate(origin, hike, carEstimate) {
     accessible: true,
     mode: 'transfer',
     durationMin: viaFunchal,
-    lines: [`SIGA to Funchal`, ...hike.busLines],
-    stopName: hike.busStopName,
+    lines: [`SIGA via Funchal`, ...point.busLines],
+    stopName: point.busStopName,
     walkMin,
-    transfers: hike.busAccess === 'transfer' ? 2 : 1,
+    transfers: point.busAccess === 'transfer' ? 2 : 1,
     summary: `~${viaFunchal} min (via Funchal)`,
-    detail: `Most Madeira intercity buses connect through Funchal (~${hubOffset} min to Funchal + transfer). ${hike.busNotes}`,
+    detail: `Most Madeira intercity buses connect through Funchal (~${hubOffset} min + transfer). ${point.notes}`,
+  };
+}
+
+/**
+ * Compute bus / public transit estimate from any origin on Madeira to a hike trailhead.
+ */
+export function computeBusEstimate(origin, hike, carEstimate) {
+  return computePointBusEstimate(
+    origin,
+    {
+      name: hike.startName,
+      coord: hike.start,
+      busAccess: hike.busAccess,
+      busCorridor: hike.busCorridor,
+      busLines: hike.busLines,
+      busStopName: hike.busStopName,
+      busWalkMinutes: hike.busWalkMinutes,
+      baseBusMinutesFromFunchal: hike.baseBusMinutesFromFunchal,
+      notes: hike.busNotes,
+    },
+    carEstimate
+  );
+}
+
+/**
+ * Estimate transit connection between a hike's finish point and its starting trailhead
+ * (for Rental Car recovery on one-way hikes).
+ */
+function computeFinishToStartBusEstimate(startPoint, finishPoint, carRoute) {
+  if (
+    startPoint.busAccess === 'none' ||
+    finishPoint.busAccess === 'none' ||
+    startPoint.busAccess === 'shuttle' ||
+    finishPoint.busAccess === 'shuttle'
+  ) {
+    return {
+      accessible: false,
+      mode: 'none',
+      durationMin: null,
+      lines: ['No direct public bus between finish & start (Taxi / Bolt or Shuttle)'],
+      stopName: finishPoint.busStopName || finishPoint.name,
+      walkMin: 0,
+      transfers: null,
+      summary: 'No direct bus between endpoints',
+      detail: `No regular public bus connects ${finishPoint.name} directly back to ${startPoint.name}. Expect a ~${carRoute.durationMin} min taxi/Bolt or hike out-and-back.`,
+    };
+  }
+
+  const straightKm = haversineKm(
+    finishPoint.coord[0],
+    finishPoint.coord[1],
+    startPoint.coord[0],
+    startPoint.coord[1]
+  );
+
+  if (straightKm < 1.2) {
+    const walkMin = Math.max(5, Math.round(straightKm * 18));
+    return {
+      accessible: true,
+      mode: 'walk',
+      durationMin: walkMin,
+      lines: ['Short walk back to start'],
+      stopName: startPoint.name,
+      walkMin,
+      transfers: 0,
+      summary: `${walkMin} min walk`,
+      detail: 'Finish point is within walking distance of your parked car.',
+    };
+  }
+
+  const sameCorridor = startPoint.busCorridor === finishPoint.busCorridor;
+  if (sameCorridor) {
+    const rideMin = Math.max(12, Math.round(carRoute.durationMin * 1.65 + 8));
+    return {
+      accessible: true,
+      mode: 'direct',
+      durationMin: rideMin,
+      lines: finishPoint.busLines,
+      stopName: finishPoint.busStopName || finishPoint.name,
+      walkMin: finishPoint.busWalkMinutes || 0,
+      transfers: 0,
+      summary: `~${rideMin} min by bus`,
+      detail: `Regional buses along the ${finishPoint.busCorridor} corridor connect ${finishPoint.name} back toward ${startPoint.name} (check exact timetable).`,
+    };
+  }
+
+  const viaFunchalMin =
+    (finishPoint.baseBusMinutesFromFunchal ?? 50) +
+    15 +
+    (startPoint.baseBusMinutesFromFunchal ?? 45);
+  return {
+    accessible: true,
+    mode: 'transfer',
+    durationMin: viaFunchalMin,
+    lines: [...finishPoint.busLines.slice(0, 1), 'Transfer in Funchal', ...startPoint.busLines.slice(0, 1)],
+    stopName: finishPoint.busStopName || finishPoint.name,
+    walkMin: finishPoint.busWalkMinutes || 0,
+    transfers: 1,
+    summary: `~${viaFunchalMin} min (via Funchal)`,
+    detail: `Public bus requires transferring via Funchal (~${viaFunchalMin} min total), so a ~${carRoute.durationMin} min taxi/Bolt or skipping the rental car is usually much faster.`,
   };
 }
 
@@ -254,7 +354,7 @@ export async function computeBatchTravelTimes(origin, hikes) {
 }
 
 /**
- * Fetch exact driving route geometry (GeoJSON LineString) between origin and a single trailhead.
+ * Fetch exact driving route geometry (GeoJSON LineString) between two coordinates.
  */
 export async function fetchDrivingRoute(fromLat, fromLon, toLat, toLon) {
   const key = `${roundCoord(fromLat)},${roundCoord(fromLon)}->${roundCoord(toLat)},${roundCoord(toLon)}`;
@@ -302,3 +402,117 @@ export async function fetchDrivingRoute(fromLat, fromLon, toLat, toLon) {
     clearTimeout(timeout);
   }
 }
+
+/**
+ * Compute full multi-leg day logistics for a hike + optional continuation:
+ * - outbound (Origin -> Start)
+ * - returnToOrigin (FinalFinish -> Origin, for No-Car mode)
+ * - returnToStart (FinalFinish -> Start, for Rental Car recovery on one-way hikes)
+ */
+export async function computePlanLogistics(origin, hike, continuation) {
+  const startPoint = {
+    name: hike.startName,
+    coord: hike.start,
+    roadAccess: hike.startRoadAccess ?? true,
+    busAccess: hike.busAccess,
+    busCorridor: hike.busCorridor,
+    busLines: hike.busLines,
+    busStopName: hike.busStopName,
+    busWalkMinutes: hike.busWalkMinutes,
+    baseBusMinutesFromFunchal: hike.baseBusMinutesFromFunchal,
+    notes: hike.busNotes,
+  };
+
+  // Determine the final finish point based on selected continuation (or base hike)
+  let isRoundTrip =
+    hike.routeFormat === 'loop' ||
+    hike.routeFormat === 'out-and-back' ||
+    continuation?.kind === 'return-back';
+
+  let finishPoint;
+  if (continuation && continuation.kind === 'trail') {
+    isRoundTrip = false;
+    finishPoint = {
+      name: continuation.finalEndName,
+      coord: continuation.finalEndCoord,
+      roadAccess: continuation.finalEndRoadAccess,
+      busAccess: continuation.exitBusAccess,
+      busCorridor: continuation.exitBusCorridor,
+      busLines: continuation.exitBusLines,
+      busStopName: continuation.exitBusStopName,
+      busWalkMinutes: continuation.exitBusWalkMinutes,
+      baseBusMinutesFromFunchal: continuation.exitBaseBusMinutesFromFunchal,
+      notes: continuation.noCarAdvice,
+    };
+  } else if (isRoundTrip) {
+    finishPoint = { ...startPoint };
+  } else {
+    const ea = hike.endAccess;
+    finishPoint = {
+      name: ea?.name || hike.endName,
+      coord: hike.end,
+      roadAccess: hike.endRoadAccess ?? true,
+      busAccess: ea?.busAccess ?? hike.busAccess,
+      busCorridor: ea?.busCorridor ?? hike.busCorridor,
+      busLines: ea?.busLines ?? hike.busLines,
+      busStopName: ea?.busStopName ?? hike.endName,
+      busWalkMinutes: ea?.busWalkMinutes ?? 5,
+      baseBusMinutesFromFunchal: ea?.baseBusMinutesFromFunchal ?? hike.baseBusMinutesFromFunchal,
+      notes: ea?.returnNotes ?? hike.busNotes,
+    };
+  }
+
+  const distBetweenStartAndFinishKm = haversineKm(
+    startPoint.coord[0],
+    startPoint.coord[1],
+    finishPoint.coord[0],
+    finishPoint.coord[1]
+  );
+  const needsDistinctReturn = !isRoundTrip && distBetweenStartAndFinishKm > 0.25;
+
+  const [outboundRoute, returnToOriginRoute, returnToStartRoute] = await Promise.all([
+    fetchDrivingRoute(origin.lat, origin.lon, startPoint.coord[0], startPoint.coord[1]),
+    needsDistinctReturn && finishPoint.roadAccess
+      ? fetchDrivingRoute(finishPoint.coord[0], finishPoint.coord[1], origin.lat, origin.lon)
+      : Promise.resolve(null),
+    needsDistinctReturn && finishPoint.roadAccess && startPoint.roadAccess
+      ? fetchDrivingRoute(
+          finishPoint.coord[0],
+          finishPoint.coord[1],
+          startPoint.coord[0],
+          startPoint.coord[1]
+        )
+      : Promise.resolve(null),
+  ]);
+
+  const outboundBus = computePointBusEstimate(origin, startPoint, outboundRoute);
+
+  const returnToOriginBus =
+    needsDistinctReturn && finishPoint.roadAccess
+      ? computePointBusEstimate(origin, finishPoint, returnToOriginRoute)
+      : isRoundTrip
+      ? outboundBus
+      : null;
+
+  const returnToStartBus =
+    needsDistinctReturn && finishPoint.roadAccess && startPoint.roadAccess && returnToStartRoute
+      ? computeFinishToStartBusEstimate(startPoint, finishPoint, returnToStartRoute)
+      : null;
+
+  return {
+    hikeId: hike.id,
+    continuationId: continuation?.id ?? null,
+    isRoundTrip,
+    startRoadAccess: startPoint.roadAccess,
+    finishRoadAccess: finishPoint.roadAccess,
+    finalEndName: finishPoint.name,
+    finalEndCoord: finishPoint.coord,
+    outboundRoute,
+    outboundBus,
+    returnToOriginRoute: isRoundTrip ? null : returnToOriginRoute,
+    returnToOriginBus,
+    returnToStartRoute,
+    returnToStartBus,
+  };
+}
+

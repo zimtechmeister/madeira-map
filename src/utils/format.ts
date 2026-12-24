@@ -1,4 +1,10 @@
-import type { DifficultyTier, Origin, TrailStatus, TrailType } from '../types';
+import type {
+  DifficultyTier,
+  Origin,
+  RouteFormat,
+  TrailStatus,
+  TrailType,
+} from '../types';
 
 export function formatMinutes(minutes: number | null | undefined): string {
   if (minutes === null || minutes === undefined || !Number.isFinite(minutes)) {
@@ -23,18 +29,26 @@ export function formatSyncTime(iso: string | null): string {
 
 export type GoogleMapsTravelMode = 'driving' | 'transit' | 'walking';
 
+export function buildGoogleMapsCoordsUrl(
+  from: [number, number],
+  to: [number, number],
+  mode: GoogleMapsTravelMode = 'driving'
+): string {
+  const params = new URLSearchParams({
+    api: '1',
+    origin: `${from[0].toFixed(5)},${from[1].toFixed(5)}`,
+    destination: `${to[0].toFixed(5)},${to[1].toFixed(5)}`,
+    travelmode: mode,
+  });
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
+}
+
 export function buildGoogleMapsUrl(
   origin: Origin,
   dest: [number, number],
   mode: GoogleMapsTravelMode = 'driving'
 ): string {
-  const params = new URLSearchParams({
-    api: '1',
-    origin: `${origin.lat.toFixed(5)},${origin.lon.toFixed(5)}`,
-    destination: `${dest[0].toFixed(5)},${dest[1].toFixed(5)}`,
-    travelmode: mode,
-  });
-  return `https://www.google.com/maps/dir/?${params.toString()}`;
+  return buildGoogleMapsCoordsUrl([origin.lat, origin.lon], dest, mode);
 }
 
 export function openGoogleMapsDirections(
@@ -44,6 +58,33 @@ export function openGoogleMapsDirections(
 ): void {
   const url = buildGoogleMapsUrl(origin, dest, mode);
   window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+export function getRouteFormatMeta(format: RouteFormat): {
+  label: string;
+  shortLabel: string;
+  badgeClass: string;
+} {
+  switch (format) {
+    case 'loop':
+      return {
+        label: 'Loop',
+        shortLabel: 'Loop',
+        badgeClass: 'bg-teal-500/15 text-teal-300 border-teal-500/30',
+      };
+    case 'out-and-back':
+      return {
+        label: 'Out & Back',
+        shortLabel: 'Out & Back',
+        badgeClass: 'bg-slate-800/90 text-slate-300 border-slate-700/80',
+      };
+    case 'one-way':
+      return {
+        label: 'One-Way',
+        shortLabel: 'One-Way',
+        badgeClass: 'bg-violet-500/15 text-violet-200 border-violet-400/35',
+      };
+  }
 }
 
 export function getStatusMeta(status: TrailStatus): {
